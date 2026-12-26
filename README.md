@@ -6,7 +6,16 @@ Live demo: https://albucur.github.io/air-boss/
 
 ## Version
 
-Milestone 2 · v1.1.0 · Night Cockpit visual direction · iPhone-first installable PWA.
+v1.1.1 · Mobile polish on Milestone 2 · Night Cockpit visual direction · iPhone-first installable PWA.
+
+## What changed in v1.1.1
+
+- **Tap-to-drop header:** a slim single-line top bar (`AIR BOSS` plus the `N884DH · Principal` chip). Tap it to drop down Call Desk, Tour, Demo, the aircraft selector, and the role switcher.
+- **Top Tour Narrator:** the narrator docks at the top during the tour, with speed pills 0.75x / 1x / 1.25x, a voice toggle, and Pause / Resume, Next, and Stop. Toasts stay clear of it.
+- **Slower auto-demo:** the default 1x pace is about twice as slow as v1.1.0.
+- **Visible typing:** tour prompt beats scroll the prompt box into view, highlight it in gold, type the request visibly, and pause before sending.
+- **Voice narration:** an optional speaker toggle reads each beat and each dictated request aloud with the browser's built-in speech synthesis.
+- **Own Tail vs. Charter:** the comparator card fits 360px and 390px phones without clipping.
 
 ## What is in v1.1.0
 
@@ -21,7 +30,7 @@ Milestone 2 · v1.1.0 · Night Cockpit visual direction · iPhone-first installa
 - **Spouse · Authorized Flyer:** request-only role with no finance access. A Nantucket request lands in the Principal's Decisions.
 - **DOM / Shop:** interactive five-stage 24-month inspection bar (Induction, Teardown, Squawk Review, Reassembly, RTS) and a structured squawk detail card.
 - **Security:** Ramp and Tail-Privacy Brief with PIA / LADD Active, ramp-to-car clearance, local EP contact, and flight status synced from the crew.
-- **Demo It For Me:** self-driving tour in Auto-Play (1x / 1.5x, Pause / Resume) or Click-to-Advance, with a narrator bar, gold spotlight, and character-by-character typing across the Principal, Crew, EA, Security, DOM, and CFO loop.
+- **Demo It For Me:** self-driving tour in Auto-Play (0.75x / 1x / 1.25x, Pause / Resume) or Click-to-Advance, with a narrator bar, gold spotlight, and character-by-character typing across the Principal, Crew, EA, Security, DOM, and CFO loop.
 - **Live Demo Controls:** custom Trip, Shop Visit / Overrun, and Bill injection, presets, Authorized Flyer trigger, and Reset Demo.
 
 All roles share one reactive state stored in the browser's localStorage, so one approval re-renders every role live.
@@ -34,11 +43,11 @@ Air Boss briefs the crew. The chief pilot or operator accepts FAA Part 91/135 op
 
 | File | Purpose |
 | --- | --- |
-| `index.html` | App shell, top bar, view, narrator bar, tab bar, overlays |
+| `index.html` | App shell, tap-to-drop top bar, view, narrator bar, tab bar, overlays |
 | `styles.css` | Night Cockpit design system and iPhone-first layout |
 | `app.js` | State store, prompt parser, role views, demo controls, Demo It For Me tour |
 | `manifest.json` | PWA manifest |
-| `sw.js` | Service worker, cache `air-boss-v1.1.0` |
+| `sw.js` | Service worker, cache `air-boss-v1.1.1` |
 | `icon.svg` | App icon |
 | `STATUS.md`, `CHANGES.md`, `PATCH-LIST.md` | Living release docs |
 

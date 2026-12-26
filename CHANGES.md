@@ -1,5 +1,16 @@
 # Air Boss Changes
 
+## v1.1.1 · Mobile polish
+
+- Tap-to-drop header replaces the permanent two-row header. A slim single-line top bar shows the AIR BOSS wordmark and a compact `N884DH · Principal` chip with a chevron. Tapping it drops down Call Desk, Tour, Demo, the aircraft selector, and the role switcher (Owner Side: Principal, EA, CFO, Spouse · Flyer; Receiver Side: Crew / Mgmt Co., DOM / Shop, Security). Tapping outside, pressing Escape, or choosing an action closes it.
+- The Tour Narrator now docks at the top while the tour runs and tucks the slim top bar away. It holds the beat eyebrow, speed pills, voice toggle, narration of two lines at most, and Pause / Resume, Next, and Stop.
+- Toasts are slim pills. During the tour they sit just below the top narrator, otherwise above the bottom tab bar, so they never cover the narrator or the action buttons.
+- Default 1x auto-demo pace is about twice as slow as v1.1.0, with deliberate pauses after typing and after state changes. Speed choices are 0.75x, 1x, and 1.25x.
+- Tour prompt beats scroll the prompt box into view below the narrator, ring it in gold while typing, type the request visibly, and hold about 1.6 seconds so the full text can be read before it is sent. The prompt box is now a wrapping field, so the full request stays visible.
+- Optional voice narration using the browser's built-in speech synthesis. Voice is on when the tour starts from a tap, toggles between speaker and muted, reads each beat and each dictated request, follows the tour speed, and waits for speech to finish before advancing, with a safety timeout so the tour never stalls. Pause, Next, Stop, mute, and manual role switches stop speech immediately.
+- Own Tail vs. Charter card: Supplemental and N884DH scale with the screen and stay inside their boxes. The savings strip shows Saves $14,200 on the left and 3.5 hrs deadhead saved on the right, with a full-width green bar underneath. The green dot no longer stretches into a bar. More bottom padding keeps the last cards clear of the tab bar.
+- Service worker cache `air-boss-v1.1.1`. Styles and script load with `?v=1.1.1` so phones refresh immediately.
+
 ## v1.1.0 · Milestone 2
 
 - Own Tail vs. Vetted Supplemental Charter comparator, triggered by a charter or compare prompt or by a dispatch while the aircraft is In Shop. Approve Vetted Charter creates a live charter trip for Trips, EA, and CFO.

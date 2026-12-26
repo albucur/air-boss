@@ -1,5 +1,13 @@
 # Air Boss Patch List
 
+## Fixed in v1.1.1
+
+- The permanent two-row header took nearly a quarter of a phone screen. It is now a slim tap-to-drop bar.
+- The bottom Tour Narrator covered the buttons the tour was acting on. It now docks at the top.
+- The auto-demo ran too fast. The default pace is slower, with 0.75x, 1x, and 1.25x speeds.
+- Text typed into the natural-language box was hard to see. The box now wraps, scrolls into view, and is highlighted while the tour types.
+- On the Own Tail vs. Charter card, "3.5 hrs deadhead saved" was clipped at the right edge because the green status dot stretched into a bar. The savings strip now stacks cleanly.
+
 ## Open for later milestones
 
 - Live language-model parsing behind a server-side endpoint, so an API key never sits in the browser.

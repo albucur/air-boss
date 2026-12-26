@@ -1,8 +1,8 @@
-/* Air Boss v1.1.0 by Decision Height · reactive demo app, no dependencies */
+/* Air Boss v1.1.1 by Decision Height · reactive demo app, no dependencies */
 (function () {
   "use strict";
 
-  var VERSION = "1.1.0";
+  var VERSION = "1.1.1";
   var STORE_KEY = "air-boss-state-v1.1";
 
   var ROLES = {
@@ -157,7 +157,7 @@
   }
 
   var state = load();
-  var ui = { overlay: null, listening: false, flagTrip: null, flagChoice: null, toastTimer: null, voiceNote: "" };
+  var ui = { menu: false, overlay: null, listening: false, flagTrip: null, flagChoice: null, toastTimer: null, voiceNote: "" };
 
   function load() {
     try {
@@ -407,14 +407,20 @@
   /* ---------- Rendering: chrome ---------- */
   var $ = function (id) { return document.getElementById(id); };
 
+  var SHORT_ROLE = { principal: "Principal", ea: "EA", cfo: "CFO", crew: "Crew", dom: "DOM", security: "Security", flyer: "Flyer" };
+
   function renderChrome() {
-    var a = state.aircraft;
     var ts = tailStatus();
     var cls = ts === "In Shop" ? " shop" : (ts === "Airborne" || ts === "Landed") ? " air" : "";
-    $("tailPill").className = "pill tail" + cls;
-    $("tailPill").innerHTML = '<span class="dot"></span><span>' + esc(state.tail) + '</span><span class="sep">·</span><span class="st" data-testid="tail-status">' + esc(ts) + "</span>";
+    $("tailPill").className = "topchip" + cls;
+    $("chipTail").textContent = state.tail;
     var r = ROLES[state.role];
-    $("roleLabel").innerHTML = esc(r.label) + ' <span class="side">' + esc(r.side) + "</span>";
+    $("roleLabel").textContent = SHORT_ROLE[state.role] || r.label;
+    $("topToggle").setAttribute("aria-expanded", ui.menu ? "true" : "false");
+    $("topToggle").setAttribute("aria-label", "Air Boss menu, " + state.tail + " " + ts + ", " + r.label + ". Call Desk, Tour, Demo, aircraft, and role");
+    $("topbar").classList.toggle("tucked", !!tour.active);
+    $("phone").classList.toggle("touring", !!tour.active);
+    renderDrawer();
 
     var pd = pendingDecisions().length, cp = crewPending().length;
     var tabs = [["command", "Command", pd], ["trips", "Trips", cp], ["aircraft", "Aircraft", 0], ["finance", "Finance", 0]];
@@ -422,6 +428,51 @@
       return '<button class="navitem' + (state.tab === t[0] ? " active" : "") + '" data-action="tab" data-tab="' + t[0] + '" data-testid="tab-' + t[0] + '" aria-label="' + t[1] + '">' +
         ICON[t[0]] + "<span>" + t[1] + "</span>" + (t[2] ? '<span class="badge" data-testid="badge-' + t[0] + '">' + t[2] + "</span>" : "") + "</button>";
     }).join("");
+    autosizeCmd();
+  }
+
+  function autosizeCmd() {
+    var inp = $("cmdInput");
+    if (!inp || inp.tagName !== "TEXTAREA") return;
+    inp.style.height = "auto";
+    inp.style.height = Math.max(26, inp.scrollHeight) + "px";
+  }
+
+  function renderDrawer() {
+    var d = $("topdrawer");
+    var scrim = $("menuscrim");
+    if (!ui.menu || tour.active) {
+      d.hidden = true; d.innerHTML = "";
+      if (scrim) scrim.hidden = true;
+      return;
+    }
+    var ts = tailStatus();
+    var stCls = ts === "In Shop" ? " shop" : (ts === "Airborne" || ts === "Landed") ? " air" : "";
+    function rp(k) {
+      return '<button type="button" class="rolepill' + (state.role === k ? " on" : "") + '" data-action="set-role" data-role="' + k + '" data-testid="menu-role-' + k + '" aria-pressed="' + (state.role === k ? "true" : "false") + '">' + esc(ROLES[k].label) + "</button>";
+    }
+    d.innerHTML =
+      '<div class="drawactions">' +
+      '<button type="button" class="calldesk" data-action="open-desk" data-testid="call-desk" aria-label="Call My Desk"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h3.5l1.8 4.4-2.2 1.4a11 11 0 0 0 5.1 5.1l1.4-2.2L19 14.5V18a2 2 0 0 1-2 2A15 15 0 0 1 3 6a2 2 0 0 1 2-2z"/></svg><span>Call Desk</span></button>' +
+      '<button type="button" class="tourbtn" data-action="tour-start-auto" data-testid="tour-btn" aria-label="Demo It For Me"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg><span>Tour</span></button>' +
+      '<button type="button" class="demobtn" data-action="open-demo" data-testid="demo-btn" aria-label="Open Live Demo Controls">Demo</button>' +
+      "</div>" +
+      '<div class="drawlabel"><span>Aircraft</span><span class="st' + stCls + '" data-testid="tail-status">' + esc(ts) + "</span></div>" +
+      '<div class="airsel" role="group" aria-label="Aircraft"><button type="button" class="airopt on" data-action="pick-aircraft" data-tail="' + esc(state.tail) + '" data-testid="aircraft-opt" aria-pressed="true"><span>' + esc(state.tail) + '</span><span class="at">' + esc(state.aircraft.type) + "</span></button></div>" +
+      '<div class="drawlabel"><span>Owner Side</span></div>' +
+      '<div class="rolegrid" role="group" aria-label="Owner Side roles">' + rp("principal") + rp("ea") + rp("cfo") + "</div>" +
+      '<div class="rolegrid" style="margin-top:8px" role="group" aria-label="Authorized Flyer">' + rp("flyer") + "</div>" +
+      '<div class="drawlabel"><span>Receiver Side</span></div>' +
+      '<div class="rolegrid" role="group" aria-label="Receiver Side roles">' + rp("crew") + rp("dom") + rp("security") + "</div>";
+    d.hidden = false;
+    if (scrim) scrim.hidden = false;
+  }
+
+  function closeMenu() {
+    if (!ui.menu) return;
+    ui.menu = false;
+    $("topToggle").setAttribute("aria-expanded", "false");
+    renderDrawer();
   }
 
   /* ---------- Cards ---------- */
@@ -452,7 +503,8 @@
       '<div class="cmp win"><div class="k">Vetted Charter</div><div class="who">Supplemental</div><div class="sub">' + esc(c.operator) + '</div>' +
       '<div class="amt num">' + money(c.charterCost) + '</div><div class="sub">all-in, no deadhead</div></div>' +
       '</div>' +
-      '<div class="flags"><span class="flag est">Saves ' + money(c.ownCost - c.charterCost) + '</span><span class="flag"><i class="fdot green"></i>' + c.deadhead + ' hrs deadhead saved</span></div>' +
+      '<div class="savestrip" data-testid="save-strip"><div class="saveline"><span class="sv">Saves ' + money(c.ownCost - c.charterCost) + '</span><span class="dh"><span class="fdot green"></span>' + c.deadhead + ' hrs deadhead saved</span></div>' +
+      '<div class="savebar" aria-hidden="true"><span style="width:' + Math.round(100 * (c.ownCost - c.charterCost) / c.ownCost) + '%"></span></div></div>' +
       verdictHtml(c.verdict) + actions +
       (a.asked && !booked ? '<p class="note" data-testid="asked-note">Your Desk has the comparison and will call you shortly.</p>' : "") +
       '<p class="note">A charter operator holds operational control of a supplemental flight. The Desk vets the operator before you approve.</p></section>';
@@ -558,7 +610,7 @@
   function commandBarHtml() {
     return '<form class="cmd' + (ui.listening ? " listening" : "") + '" id="cmdForm" autocomplete="off">' +
       '<div class="cmdtext"><span class="cmdlabel">' + (ui.listening ? "Listening..." : "Say it or type it") + '</span>' +
-      '<input id="cmdInput" data-testid="cmd-input" type="text" enterkeyhint="send" placeholder="“Le Bourget, 5 pax...”" value="' + esc(state.draft) + '" aria-label="Ask Air Boss"></div>' +
+      '<textarea id="cmdInput" data-testid="cmd-input" rows="1" enterkeyhint="send" placeholder="“Le Bourget, 5 pax...”" aria-label="Ask Air Boss">' + esc(state.draft) + "</textarea></div>" +
       '<button type="submit" class="cmdgo' + (state.draft ? " show" : "") + '" id="cmdGo" aria-label="Send">' + ICON.send + "</button>" +
       '<button type="button" class="mic' + (ui.listening ? " listening" : "") + '" data-action="mic" data-testid="mic" aria-label="Hold to talk">' + ICON.mic + "</button></form>" +
       '<div class="chips" aria-label="Sample prompts">' +
@@ -1114,7 +1166,7 @@
     },
     "tour-mode-step": function () { tour.mode = "step"; tour.playing = false; stopTourTimers(); renderNarrator(); },
     "tour-pause": function () {
-      if (tour.playing) { tour.playing = false; stopTourTimers(); }
+      if (tour.playing) { tour.playing = false; stopTourTimers(); cancelSpeech(); }
       else {
         tour.playing = true;
         var gen = tour.gen;
@@ -1125,23 +1177,36 @@
       }
       renderNarrator();
     },
-    "tour-speed": function () { tour.speed = tour.speed === 1 ? 1.5 : 1; renderNarrator(); },
+    "tour-speed": function (el) {
+      var v = parseFloat(el.dataset.speed);
+      if (TOUR_SPEEDS.indexOf(v) >= 0) tour.speed = v;
+      renderNarrator();
+    },
+    "tour-voice": function () {
+      tour.voice = !tour.voice;
+      if (tour.voice) unlockSpeech(); else cancelSpeech();
+      renderNarrator();
+    },
     "tour-next": function () {
       if (tour.done) return;
       stopTourTimers();
       stopTourTyping();
+      cancelSpeech();
       tour.gen += 1;
       if (tour.beat + 1 >= BEATS.length) finishTour();
       else { tour.playing = tour.mode === "auto"; playBeat(tour.beat + 1); }
     },
     "tab": function (el) { state.tab = el.dataset.tab; render(); },
-    "open-roles": function () { ui.overlay = "roles"; renderOverlay(); },
-    "open-desk": function () { ui.overlay = "desk"; renderOverlay(); },
-    "open-demo": function () { ui.overlay = "demo"; renderOverlay(); },
+    "toggle-menu": function () { ui.menu = !ui.menu; renderChrome(); },
+    "close-menu": function () { closeMenu(); },
+    "pick-aircraft": function (el) { if (el.dataset.tail) state.tail = el.dataset.tail; closeMenu(); render(true); },
+    "open-roles": function () { ui.menu = false; ui.overlay = "roles"; renderChrome(); renderOverlay(); },
+    "open-desk": function () { ui.menu = false; ui.overlay = "desk"; renderChrome(); renderOverlay(); },
+    "open-demo": function () { ui.menu = false; ui.overlay = "demo"; renderChrome(); renderOverlay(); },
     "open-letter": function () { ui.overlay = "letter"; renderOverlay(); },
     "open-export": function () { ui.overlay = "export"; renderOverlay(); },
     "close-overlay": function () { ui.overlay = null; renderOverlay(); },
-    "set-role": function (el) { state.role = el.dataset.role; state.tab = "command"; ui.overlay = null; render(); },
+    "set-role": function (el) { state.role = el.dataset.role; state.tab = "command"; ui.overlay = null; ui.menu = false; if (tour.active) cancelSpeech(); render(); },
     "sample": function (el) { runPrompt(SAMPLES[el.dataset.sample]); },
     "sample-repair": function () { runPrompt("Summarize bills for this repair"); },
     "sample-charter": function () { runPrompt("Fly to Aspen Friday afternoon or should we charter?"); },
@@ -1394,7 +1459,12 @@
     if (tour.active && tour.mode === "auto" && tour.playing && e.isTrusted && !e.target.closest("#narrator")) {
       tour.playing = false;
       stopTourTimers();
+      cancelSpeech();
       renderNarrator();
+    }
+    if (ui.menu && !e.target.closest("#topdrawer") && !e.target.closest("#topToggle")) {
+      closeMenu();
+      if (e.target.closest("#menuscrim")) return;
     }
     var overlay = $("overlay");
     if (e.target === overlay) { ui.overlay = null; renderOverlay(); return; }
@@ -1455,8 +1525,17 @@
     }
   });
 
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape" && ui.menu) { closeMenu(); return; }
+    if (e.key === "Enter" && e.target.id === "cmdInput" && !e.shiftKey) {
+      e.preventDefault();
+      runPrompt(e.target.value);
+    }
+  });
+
   document.addEventListener("input", function (e) {
     if (e.target.id === "cmdInput") {
+      autosizeCmd();
       state.draft = e.target.value;
       var go = $("cmdGo");
       if (go) go.classList.toggle("show", !!state.draft);
@@ -1497,9 +1576,66 @@
 
 
   /* ---------- Demo It For Me tour ---------- */
-  var tour = { active: false, mode: "auto", playing: false, speed: 1, beat: 0, timer: null, typing: null, done: false, gen: 0 };
+  var tour = { active: false, mode: "auto", playing: false, speed: 1, beat: 0, timer: null, typing: null, done: false, gen: 0, voice: true, spoke: null };
+  var TOUR_SPEEDS = [0.75, 1, 1.25];
   var TOUR_DISPATCH = SAMPLES.dispatch;
   var TOUR_CHARTER = "Fly to Aspen Friday afternoon or should we charter?";
+
+  /* Voice narration via the browser's built-in speech synthesis */
+  var speech = { voice: null, pending: null };
+  function speechOK() { return typeof window !== "undefined" && "speechSynthesis" in window && typeof window.SpeechSynthesisUtterance === "function"; }
+  function pickVoice() {
+    if (!speechOK()) return null;
+    try {
+      var vs = window.speechSynthesis.getVoices() || [];
+      var en = vs.filter(function (v) { return /^en/i.test(v.lang || ""); });
+      var pref = en.filter(function (v) { return /Samantha|Ava|Google US English|Daniel|Karen|Serena|Alex/i.test(v.name || ""); })[0];
+      speech.voice = pref || en.filter(function (v) { return /en[-_]US/i.test(v.lang); })[0] || en[0] || null;
+    } catch (e) { speech.voice = null; }
+    return speech.voice;
+  }
+  function unlockSpeech() {
+    if (!speechOK()) return;
+    try {
+      var u = new window.SpeechSynthesisUtterance(" ");
+      u.volume = 0;
+      window.speechSynthesis.speak(u);
+      pickVoice();
+    } catch (e) { /* voice optional */ }
+  }
+  function cancelSpeech() {
+    if (speechOK()) { try { window.speechSynthesis.cancel(); } catch (e) { /* ignore */ } }
+    if (speech.pending) { var p = speech.pending; speech.pending = null; p(); }
+  }
+  function speak(text) {
+    return new Promise(function (resolve) {
+      if (!tour.voice || !tour.active || !speechOK() || !text) return resolve();
+      cancelSpeech();
+      var done = false, guard = null;
+      function finish() {
+        if (done) return;
+        done = true;
+        clearTimeout(guard);
+        if (speech.pending === finish) speech.pending = null;
+        resolve();
+      }
+      speech.pending = finish;
+      try {
+        var u = new window.SpeechSynthesisUtterance(String(text).replace(/[“”]/g, ""));
+        u.lang = "en-US";
+        u.rate = Math.max(0.5, Math.min(2, tour.speed || 1));
+        u.pitch = 1;
+        if (!speech.voice) pickVoice();
+        if (speech.voice) u.voice = speech.voice;
+        u.onend = finish;
+        u.onerror = finish;
+        /* Hard safety guard: never let a silent or stalled engine hold the tour */
+        var words = String(text).split(/\s+/).length;
+        guard = setTimeout(finish, 2500 + (words * 480) / (tour.speed || 1));
+        window.speechSynthesis.speak(u);
+      } catch (e) { finish(); }
+    });
+  }
 
   function tourDelay(ms) {
     return new Promise(function (resolve) {
@@ -1517,13 +1653,20 @@
     el.classList.add("spot");
     try { el.scrollIntoView({ block: "center", behavior: "smooth" }); } catch (e) { /* ignore */ }
   }
+  function revealPrompt() {
+    var form = $("cmdForm");
+    if (!form) return;
+    form.classList.add("tour-typing-active");
+    try { form.scrollIntoView({ block: "start", behavior: "smooth" }); } catch (e) { /* ignore */ }
+  }
   function typeInto(text) {
     return new Promise(function (resolve) {
       var i = 0;
       var gen = tour.gen;
       state.draft = "";
       var input = $("cmdInput");
-      if (input) input.value = "";
+      if (input) { input.value = ""; autosizeCmd(); }
+      revealPrompt();
       function tick() {
         if (!tour.active || gen !== tour.gen) return resolve();
         i += 1;
@@ -1531,14 +1674,38 @@
         var inp = $("cmdInput");
         if (inp) {
           inp.value = state.draft;
+          autosizeCmd();
+          inp.scrollLeft = inp.scrollWidth;
           var go = $("cmdGo");
           if (go) go.classList.toggle("show", !!state.draft);
         }
         if (i >= text.length) return resolve();
-        tour.typing = setTimeout(tick, 26 / (tour.speed || 1));
+        /* Word-paced typing: a short beat at each space so the words read clearly */
+        var pause = text.charAt(i - 1) === " " ? 150 : 48;
+        tour.typing = setTimeout(tick, pause / (tour.speed || 1));
       }
-      tour.typing = setTimeout(tick, 180 / (tour.speed || 1));
+      tour.typing = setTimeout(tick, 400 / (tour.speed || 1));
     });
+  }
+  async function typedPromptBeat(text, cardSel) {
+    spot("#cmdForm");
+    revealPrompt();
+    await tourDelay(500);
+    if (!tour.active) return;
+    var spoken = speak(text);
+    await typeInto(text);
+    if (!tour.active) return;
+    revealPrompt();
+    await spoken;
+    if (!tour.active) return;
+    /* Hold so the viewer can read the full request before it is sent */
+    await tourDelay(1600);
+    if (!tour.active) return;
+    var form = $("cmdForm");
+    if (form) form.classList.remove("tour-typing-active");
+    runPrompt(text);
+    spot(cardSel);
+    await tourDelay(1200);
   }
   function latestTrip(pred) {
     return state.trips.filter(pred)[0];
@@ -1546,32 +1713,26 @@
 
   var BEATS = [
     {
-      cap: "The Principal asks in plain English. Air Boss types the request and turns it into a Trip Brief with a Desk Verdict.",
-      spot: "#cmdForm",
+      cap: "The Principal asks in plain English. Air Boss types it into a Trip Brief with a Desk Verdict.",
       run: async function () {
         state.role = "principal"; state.tab = "command"; ui.overlay = null;
         render();
-        spot("#cmdForm");
-        await typeInto(TOUR_DISPATCH);
-        if (!tour.active) return;
-        runPrompt(TOUR_DISPATCH);
-        spot('[data-testid="card-dispatch"]');
+        await typedPromptBeat(TOUR_DISPATCH, '[data-testid="card-dispatch"]');
       }
     },
     {
-      cap: "One tap approves the brief and sends it to the crew. Trips, EA, CFO, and the Crew inbox update together.",
-      spot: '[data-testid="approve-send"]',
+      cap: "One tap approves the brief and sends it to the crew. Every role updates together.",
       run: async function () {
         spot('[data-testid="approve-send"]');
-        await tourDelay(700);
+        await tourDelay(1800);
         if (!tour.active) return;
         actions["approve-send"]();
         spot('[data-testid="sent-state"]');
+        await tourDelay(1200);
       }
     },
     {
-      cap: "Crew / Mgmt Co. checks duty, slots, weather, and fuel, then accepts FAA Part 91/135 operational control and goes Airborne.",
-      spot: '[data-testid="role-switcher"]',
+      cap: "Crew / Mgmt Co. checks readiness, accepts operational control, and goes Airborne.",
       run: async function () {
         state.role = "crew"; state.tab = "command"; ui.overlay = null; render();
         var t = latestTrip(function (x) { return x.status === "awaiting" && /Le Bourget/.test(x.title); }) || latestTrip(function (x) { return x.status === "awaiting"; });
@@ -1583,106 +1744,109 @@
           t.ready[keys[i]] = true;
           render(true);
           spot('[data-testid="ready-' + t.id + "-" + keys[i] + '"]');
-          await tourDelay(420);
+          await tourDelay(850);
         }
         spot('[data-testid="crew-accept-' + t.id + '"]');
-        await tourDelay(700);
+        await tourDelay(1500);
         if (!tour.active) return;
         actions["crew-accept"]({ dataset: { id: t.id } });
-        await tourDelay(500);
+        await tourDelay(1300);
         if (!tour.active) return;
         t.flightPhase = "airborne";
         log("Crew flight status Airborne: " + t.title);
         render(true);
         spot('[data-testid="flight-' + t.id + '-airborne"]');
+        await tourDelay(1000);
       }
     },
     {
-      cap: "The EA already has the Le Bourget and Cannes trip, with the Schengen passport warning on Guest 2, and shares the ramp brief to Security.",
-      spot: '[data-action="ea-share"]',
+      cap: "The EA has the trip and the Guest 2 Schengen warning, and shares the ramp brief to Security.",
       run: async function () {
         state.role = "ea"; state.tab = "command"; ui.overlay = null; render();
         var t = latestTrip(function (x) { return /Le Bourget/.test(x.title); });
         if (t) spot('[data-testid="schengen-warn-' + t.id + '"]');
-        await tourDelay(1100);
+        await tourDelay(2400);
         if (!tour.active || !t) return;
         spot('[data-testid="ea-share-' + t.id + '"]');
-        await tourDelay(600);
+        await tourDelay(1400);
         if (!tour.active) return;
         actions["ea-share"]({ dataset: { id: t.id } });
+        await tourDelay(1000);
       }
     },
     {
-      cap: "Security sees the live Ramp and Tail-Privacy Brief, with PIA / LADD active and flight status synced to Airborne.",
-      spot: '[data-testid^="security-brief-"]',
+      cap: "Security sees the live Ramp and Tail-Privacy Brief, synced to Airborne.",
       run: async function () {
         state.role = "security"; state.tab = "command"; ui.overlay = null; render();
         spot('[data-testid^="security-brief-"]');
+        await tourDelay(1500);
       }
     },
     {
-      cap: "DOM / Shop advances the 24-month inspection. The stage and RTS confidence update for the Principal and the Aircraft tab.",
-      spot: '[data-testid="stage-bar"]',
+      cap: "DOM / Shop advances the 24-month inspection. Stage and RTS update for the Principal.",
       run: async function () {
         state.role = "dom"; state.tab = "command"; ui.overlay = null; render();
         spot('[data-testid="dom-stage-3"]');
-        await tourDelay(800);
+        await tourDelay(2000);
         if (!tour.active) return;
         actions["dom-stage"]({ dataset: { stage: "3" } });
         spot('[data-testid="stage-bar"]');
+        await tourDelay(1200);
       }
     },
     {
-      cap: "The CFO sees the recalculated all-in cost per hour, authorizes a Desk pushback, and can export the SIFL trip CSV.",
-      spot: '[data-testid="export-csv"]',
+      cap: "The CFO checks all-in cost per hour, authorizes a Desk pushback, and exports the SIFL CSV.",
       run: async function () {
         state.role = "cfo"; state.tab = "finance"; ui.overlay = null; render();
         spot('[data-testid="cfo-rate"]');
-        await tourDelay(900);
+        await tourDelay(2000);
         if (!tour.active) return;
         var inv = findInvoice("INV-03");
         if (inv && inv.status === "open") {
           spot('[data-testid="pushback-INV-03"]');
-          await tourDelay(700);
+          await tourDelay(1600);
           if (!tour.active) return;
           actions["invoice-pushback"]({ dataset: { id: "INV-03" } });
         }
-        await tourDelay(600);
+        await tourDelay(1400);
         spot('[data-testid="export-csv"]');
+        await tourDelay(800);
       }
     },
     {
-      cap: "Back with the Principal: “Fly to Aspen Friday afternoon or should we charter?” Own Tail vs. Vetted Charter, with the Desk Verdict.",
-      spot: "#cmdForm",
+      cap: "Principal again: Aspen by own tail or charter? Own Tail vs. Charter and the Desk Verdict.",
       run: async function () {
         state.role = "principal"; state.tab = "command"; ui.overlay = null; state.answer = null; render();
-        spot("#cmdForm");
-        await typeInto(TOUR_CHARTER);
-        if (!tour.active) return;
-        runPrompt(TOUR_CHARTER);
-        spot('[data-testid="card-compare"]');
+        await typedPromptBeat(TOUR_CHARTER, '[data-testid="card-compare"]');
       }
     }
   ];
 
+  function speedLabel(v) { return (v === 1 ? "1" : String(v)) + "x"; }
+
   function renderNarrator() {
     var n = $("narrator");
+    $("topbar").classList.toggle("tucked", !!tour.active);
+    $("phone").classList.toggle("touring", !!tour.active);
     if (!tour.active) { n.hidden = true; n.innerHTML = ""; return; }
     n.hidden = false;
+    var voiceBtn = '<button class="nvoice' + (tour.voice ? " on" : "") + '" data-action="tour-voice" data-testid="tour-voice" aria-pressed="' + (tour.voice ? "true" : "false") + '" aria-label="' + (tour.voice ? "Voice narration on. Tap to mute" : "Voice narration off. Tap to unmute") + '">' + (tour.voice ? "🔊" : "🔇") + "</button>";
     if (tour.done) {
-      n.innerHTML = '<div class="tourdone" data-testid="tour-complete">Tour Complete – Try It Yourself</div>' +
+      n.innerHTML = '<div class="nrow1"><div class="tourdone" data-testid="tour-complete">Tour Complete – Try It Yourself</div>' + voiceBtn + "</div>" +
         '<div class="nctrls"><button class="nbtn primary" data-action="tour-replay" data-testid="tour-replay">Replay</button>' +
         '<button class="nbtn" data-action="tour-close" data-testid="tour-close">Close</button></div>';
       return;
     }
     var beat = BEATS[tour.beat];
     var pauseLabel = tour.playing ? "Pause" : "Resume";
-    n.innerHTML = '<div class="nbeat" data-testid="tour-beat">Beat ' + (tour.beat + 1) + " of " + BEATS.length + (tour.mode === "step" ? " · Click to Advance" : " · Auto-Play") + (tour.playing || tour.mode === "step" ? "" : " · Paused") + "</div>" +
+    var speeds = tour.mode === "auto" ? '<div class="nspeeds" role="group" aria-label="Tour speed">' + TOUR_SPEEDS.map(function (v) {
+      return '<button class="nspd' + (tour.speed === v ? " on" : "") + '" data-action="tour-speed" data-speed="' + v + '" data-testid="tour-speed-' + speedLabel(v) + '" aria-pressed="' + (tour.speed === v ? "true" : "false") + '">' + speedLabel(v) + "</button>";
+    }).join("") + "</div>" : "";
+    n.innerHTML = '<div class="nrow1"><div class="nbeat" data-testid="tour-beat">Beat ' + (tour.beat + 1) + " of " + BEATS.length + (tour.mode === "step" ? " · Tap Next" : "") + (tour.playing || tour.mode === "step" ? "" : " · Paused") + "</div>" +
+      speeds + voiceBtn + "</div>" +
       '<div class="ncap" data-testid="tour-caption">' + esc(beat ? beat.cap : "") + "</div>" +
       '<div class="nctrls">' +
-      '<button class="nbtn' + (tour.mode === "auto" ? " on" : "") + '" data-action="tour-mode-auto" data-testid="tour-mode-auto">Auto</button>' +
-      '<button class="nbtn' + (tour.mode === "step" ? " on" : "") + '" data-action="tour-mode-step" data-testid="tour-mode-step">Step</button>' +
-      (tour.mode === "auto" ? '<button class="nbtn" data-action="tour-pause" data-testid="tour-pause">' + pauseLabel + '</button><button class="nbtn" data-action="tour-speed" data-testid="tour-speed">' + (tour.speed === 1 ? "1x" : "1.5x") + "</button>" : "") +
+      (tour.mode === "auto" ? '<button class="nbtn" data-action="tour-pause" data-testid="tour-pause">' + pauseLabel + "</button>" : '<button class="nbtn" data-action="tour-mode-auto" data-testid="tour-mode-auto">Auto-Play</button>') +
       '<button class="nbtn primary" data-action="tour-next" data-testid="tour-next">Next</button>' +
       '<button class="nbtn" data-action="tour-close" data-testid="tour-stop" aria-label="Stop tour">Stop</button>' +
       "</div>";
@@ -1703,11 +1867,14 @@
     tour.done = false;
     renderNarrator();
     var gen = tour.gen;
+    var narration = speak(BEATS[index].cap);
     await BEATS[index].run();
+    if (!tour.active || gen !== tour.gen) return;
+    await narration;
     if (!tour.active || gen !== tour.gen) return;
     renderNarrator();
     if (tour.mode === "auto" && tour.playing) {
-      await tourDelay(1600);
+      await tourDelay(2600);
       if (!tour.active || gen !== tour.gen || !tour.playing) return;
       if (index + 1 >= BEATS.length) finishTour();
       else playBeat(index + 1);
@@ -1718,16 +1885,19 @@
     tour.done = true;
     tour.playing = false;
     clearSpot();
+    cancelSpeech();
     renderNarrator();
   }
 
   function startTour(mode) {
+    unlockSpeech();
     stopTourTimers();
     stopTourTyping();
+    cancelSpeech();
     tour.gen += 1;
     try { localStorage.removeItem(STORE_KEY); } catch (e) { /* ignore */ }
     state = freshState();
-    ui.overlay = null; ui.voiceNote = "";
+    ui.overlay = null; ui.voiceNote = ""; ui.menu = false;
     tour.active = true;
     tour.mode = mode || "auto";
     tour.playing = tour.mode === "auto";
@@ -1742,11 +1912,14 @@
   function closeTour() {
     stopTourTimers();
     stopTourTyping();
+    cancelSpeech();
     tour.gen += 1;
     tour.active = false;
     tour.playing = false;
     tour.done = false;
     clearSpot();
+    document.querySelectorAll(".tour-typing-active").forEach(function (el) { el.classList.remove("tour-typing-active"); });
+    render();
     renderNarrator();
   }
 
