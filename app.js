@@ -903,6 +903,7 @@
     renderView();
     $("view").scrollTop = keepScroll ? y : 0;
     renderOverlay();
+    renderNarrator();
     save();
   }
 
@@ -971,6 +972,8 @@
       '<button class="btn primary" data-action="preset-trip" data-testid="preset-trip">Le Bourget / Cannes Trip</button>' +
       '<button class="btn secondary" data-action="preset-crew-flag" data-testid="preset-crew-flag">Simulate Crew Flag</button>' +
       '<button class="btn secondary" data-action="preset-overrun" data-testid="preset-overrun">Simulate Shop Overrun</button>' +
+      '<button class="btn primary" data-action="tour-start-auto" data-testid="tour-auto">Demo It For Me · Auto-Play</button>' +
+      '<button class="btn secondary" data-action="tour-start-step" data-testid="tour-step">Demo It For Me · Click-to-Advance</button>' +
       '<button class="btn secondary" data-action="flyer-request-demo" data-testid="flyer-request-demo">Spouse · Authorized Flyer</button>' +
       '<button class="btn danger" data-action="reset-demo" data-testid="reset-demo">Reset Demo</button></div>' +
       '<details class="demoform" open><summary>Custom Trip</summary><form id="demoTrip">' +
@@ -1095,6 +1098,42 @@
   }
 
   var actions = {
+    "tour-start-auto": function () { startTour("auto"); },
+    "tour-start-step": function () { startTour("step"); },
+    "tour-replay": function () { startTour(tour.mode); },
+    "tour-close": function () { closeTour(); },
+    "tour-mode-auto": function () {
+      tour.mode = "auto"; tour.playing = true; renderNarrator();
+      if (!tour.done) {
+        var gen = tour.gen;
+        tourDelay(900).then(function () {
+          if (!tour.active || gen !== tour.gen || !tour.playing || tour.mode !== "auto") return;
+          if (tour.beat + 1 >= BEATS.length) finishTour(); else playBeat(tour.beat + 1);
+        });
+      }
+    },
+    "tour-mode-step": function () { tour.mode = "step"; tour.playing = false; stopTourTimers(); renderNarrator(); },
+    "tour-pause": function () {
+      if (tour.playing) { tour.playing = false; stopTourTimers(); }
+      else {
+        tour.playing = true;
+        var gen = tour.gen;
+        tourDelay(500).then(function () {
+          if (!tour.active || gen !== tour.gen || !tour.playing) return;
+          if (tour.beat + 1 >= BEATS.length) finishTour(); else playBeat(tour.beat + 1);
+        });
+      }
+      renderNarrator();
+    },
+    "tour-speed": function () { tour.speed = tour.speed === 1 ? 1.5 : 1; renderNarrator(); },
+    "tour-next": function () {
+      if (tour.done) return;
+      stopTourTimers();
+      stopTourTyping();
+      tour.gen += 1;
+      if (tour.beat + 1 >= BEATS.length) finishTour();
+      else { tour.playing = tour.mode === "auto"; playBeat(tour.beat + 1); }
+    },
     "tab": function (el) { state.tab = el.dataset.tab; render(); },
     "open-roles": function () { ui.overlay = "roles"; renderOverlay(); },
     "open-desk": function () { ui.overlay = "desk"; renderOverlay(); },
@@ -1210,7 +1249,7 @@
     "dom-stage": function (el) {
       var ac = state.aircraft;
       ac.phaseIndex = +el.dataset.stage;
-      if (ac.phaseIndex < ac.phases.length - 1) ac.status = "In Shop"; else ac.status = "Ready";
+      if (ac.phaseIndex === ac.phases.length - 1) ac.status = "Ready";
       log("DOM set inspection stage: " + ac.phases[ac.phaseIndex]);
       render(true); toast("Inspection stage updated across Aircraft and Principal.");
     },
@@ -1352,6 +1391,11 @@
   };
 
   document.addEventListener("click", function (e) {
+    if (tour.active && tour.mode === "auto" && tour.playing && e.isTrusted && !e.target.closest("#narrator")) {
+      tour.playing = false;
+      stopTourTimers();
+      renderNarrator();
+    }
     var overlay = $("overlay");
     if (e.target === overlay) { ui.overlay = null; renderOverlay(); return; }
     var el = e.target.closest("[data-action]");
@@ -1449,6 +1493,261 @@
       ui.voiceNote = "Voice input is not available right now. Type your request, or tap a sample prompt.";
       render(true);
     }
+  }
+
+
+  /* ---------- Demo It For Me tour ---------- */
+  var tour = { active: false, mode: "auto", playing: false, speed: 1, beat: 0, timer: null, typing: null, done: false, gen: 0 };
+  var TOUR_DISPATCH = SAMPLES.dispatch;
+  var TOUR_CHARTER = "Fly to Aspen Friday afternoon or should we charter?";
+
+  function tourDelay(ms) {
+    return new Promise(function (resolve) {
+      clearTimeout(tour.timer);
+      tour.timer = setTimeout(resolve, ms / (tour.speed || 1));
+    });
+  }
+  function clearSpot() {
+    document.querySelectorAll(".spot").forEach(function (el) { el.classList.remove("spot"); });
+  }
+  function spot(sel) {
+    clearSpot();
+    var el = document.querySelector(sel);
+    if (!el) return;
+    el.classList.add("spot");
+    try { el.scrollIntoView({ block: "center", behavior: "smooth" }); } catch (e) { /* ignore */ }
+  }
+  function typeInto(text) {
+    return new Promise(function (resolve) {
+      var i = 0;
+      var gen = tour.gen;
+      state.draft = "";
+      var input = $("cmdInput");
+      if (input) input.value = "";
+      function tick() {
+        if (!tour.active || gen !== tour.gen) return resolve();
+        i += 1;
+        state.draft = text.slice(0, i);
+        var inp = $("cmdInput");
+        if (inp) {
+          inp.value = state.draft;
+          var go = $("cmdGo");
+          if (go) go.classList.toggle("show", !!state.draft);
+        }
+        if (i >= text.length) return resolve();
+        tour.typing = setTimeout(tick, 26 / (tour.speed || 1));
+      }
+      tour.typing = setTimeout(tick, 180 / (tour.speed || 1));
+    });
+  }
+  function latestTrip(pred) {
+    return state.trips.filter(pred)[0];
+  }
+
+  var BEATS = [
+    {
+      cap: "The Principal asks in plain English. Air Boss types the request and turns it into a Trip Brief with a Desk Verdict.",
+      spot: "#cmdForm",
+      run: async function () {
+        state.role = "principal"; state.tab = "command"; ui.overlay = null;
+        render();
+        spot("#cmdForm");
+        await typeInto(TOUR_DISPATCH);
+        if (!tour.active) return;
+        runPrompt(TOUR_DISPATCH);
+        spot('[data-testid="card-dispatch"]');
+      }
+    },
+    {
+      cap: "One tap approves the brief and sends it to the crew. Trips, EA, CFO, and the Crew inbox update together.",
+      spot: '[data-testid="approve-send"]',
+      run: async function () {
+        spot('[data-testid="approve-send"]');
+        await tourDelay(700);
+        if (!tour.active) return;
+        actions["approve-send"]();
+        spot('[data-testid="sent-state"]');
+      }
+    },
+    {
+      cap: "Crew / Mgmt Co. checks duty, slots, weather, and fuel, then accepts FAA Part 91/135 operational control and goes Airborne.",
+      spot: '[data-testid="role-switcher"]',
+      run: async function () {
+        state.role = "crew"; state.tab = "command"; ui.overlay = null; render();
+        var t = latestTrip(function (x) { return x.status === "awaiting" && /Le Bourget/.test(x.title); }) || latestTrip(function (x) { return x.status === "awaiting"; });
+        if (!t) return;
+        var keys = ["duty", "slots", "weather", "fuel"];
+        for (var i = 0; i < keys.length; i++) {
+          if (!tour.active) return;
+          if (!t.ready) t.ready = { duty: false, slots: false, weather: false, fuel: false };
+          t.ready[keys[i]] = true;
+          render(true);
+          spot('[data-testid="ready-' + t.id + "-" + keys[i] + '"]');
+          await tourDelay(420);
+        }
+        spot('[data-testid="crew-accept-' + t.id + '"]');
+        await tourDelay(700);
+        if (!tour.active) return;
+        actions["crew-accept"]({ dataset: { id: t.id } });
+        await tourDelay(500);
+        if (!tour.active) return;
+        t.flightPhase = "airborne";
+        log("Crew flight status Airborne: " + t.title);
+        render(true);
+        spot('[data-testid="flight-' + t.id + '-airborne"]');
+      }
+    },
+    {
+      cap: "The EA already has the Le Bourget and Cannes trip, with the Schengen passport warning on Guest 2, and shares the ramp brief to Security.",
+      spot: '[data-action="ea-share"]',
+      run: async function () {
+        state.role = "ea"; state.tab = "command"; ui.overlay = null; render();
+        var t = latestTrip(function (x) { return /Le Bourget/.test(x.title); });
+        if (t) spot('[data-testid="schengen-warn-' + t.id + '"]');
+        await tourDelay(1100);
+        if (!tour.active || !t) return;
+        spot('[data-testid="ea-share-' + t.id + '"]');
+        await tourDelay(600);
+        if (!tour.active) return;
+        actions["ea-share"]({ dataset: { id: t.id } });
+      }
+    },
+    {
+      cap: "Security sees the live Ramp and Tail-Privacy Brief, with PIA / LADD active and flight status synced to Airborne.",
+      spot: '[data-testid^="security-brief-"]',
+      run: async function () {
+        state.role = "security"; state.tab = "command"; ui.overlay = null; render();
+        spot('[data-testid^="security-brief-"]');
+      }
+    },
+    {
+      cap: "DOM / Shop advances the 24-month inspection. The stage and RTS confidence update for the Principal and the Aircraft tab.",
+      spot: '[data-testid="stage-bar"]',
+      run: async function () {
+        state.role = "dom"; state.tab = "command"; ui.overlay = null; render();
+        spot('[data-testid="dom-stage-3"]');
+        await tourDelay(800);
+        if (!tour.active) return;
+        actions["dom-stage"]({ dataset: { stage: "3" } });
+        spot('[data-testid="stage-bar"]');
+      }
+    },
+    {
+      cap: "The CFO sees the recalculated all-in cost per hour, authorizes a Desk pushback, and can export the SIFL trip CSV.",
+      spot: '[data-testid="export-csv"]',
+      run: async function () {
+        state.role = "cfo"; state.tab = "finance"; ui.overlay = null; render();
+        spot('[data-testid="cfo-rate"]');
+        await tourDelay(900);
+        if (!tour.active) return;
+        var inv = findInvoice("INV-03");
+        if (inv && inv.status === "open") {
+          spot('[data-testid="pushback-INV-03"]');
+          await tourDelay(700);
+          if (!tour.active) return;
+          actions["invoice-pushback"]({ dataset: { id: "INV-03" } });
+        }
+        await tourDelay(600);
+        spot('[data-testid="export-csv"]');
+      }
+    },
+    {
+      cap: "Back with the Principal: “Fly to Aspen Friday afternoon or should we charter?” Own Tail vs. Vetted Charter, with the Desk Verdict.",
+      spot: "#cmdForm",
+      run: async function () {
+        state.role = "principal"; state.tab = "command"; ui.overlay = null; state.answer = null; render();
+        spot("#cmdForm");
+        await typeInto(TOUR_CHARTER);
+        if (!tour.active) return;
+        runPrompt(TOUR_CHARTER);
+        spot('[data-testid="card-compare"]');
+      }
+    }
+  ];
+
+  function renderNarrator() {
+    var n = $("narrator");
+    if (!tour.active) { n.hidden = true; n.innerHTML = ""; return; }
+    n.hidden = false;
+    if (tour.done) {
+      n.innerHTML = '<div class="tourdone" data-testid="tour-complete">Tour Complete – Try It Yourself</div>' +
+        '<div class="nctrls"><button class="nbtn primary" data-action="tour-replay" data-testid="tour-replay">Replay</button>' +
+        '<button class="nbtn" data-action="tour-close" data-testid="tour-close">Close</button></div>';
+      return;
+    }
+    var beat = BEATS[tour.beat];
+    var pauseLabel = tour.playing ? "Pause" : "Resume";
+    n.innerHTML = '<div class="nbeat" data-testid="tour-beat">Beat ' + (tour.beat + 1) + " of " + BEATS.length + (tour.mode === "step" ? " · Click to Advance" : " · Auto-Play") + (tour.playing || tour.mode === "step" ? "" : " · Paused") + "</div>" +
+      '<div class="ncap" data-testid="tour-caption">' + esc(beat ? beat.cap : "") + "</div>" +
+      '<div class="nctrls">' +
+      '<button class="nbtn' + (tour.mode === "auto" ? " on" : "") + '" data-action="tour-mode-auto" data-testid="tour-mode-auto">Auto</button>' +
+      '<button class="nbtn' + (tour.mode === "step" ? " on" : "") + '" data-action="tour-mode-step" data-testid="tour-mode-step">Step</button>' +
+      (tour.mode === "auto" ? '<button class="nbtn" data-action="tour-pause" data-testid="tour-pause">' + pauseLabel + '</button><button class="nbtn" data-action="tour-speed" data-testid="tour-speed">' + (tour.speed === 1 ? "1x" : "1.5x") + "</button>" : "") +
+      '<button class="nbtn primary" data-action="tour-next" data-testid="tour-next">Next</button>' +
+      '<button class="nbtn" data-action="tour-close" data-testid="tour-stop" aria-label="Stop tour">Stop</button>' +
+      "</div>";
+  }
+
+  function stopTourTimers() {
+    clearTimeout(tour.timer);
+    tour.timer = null;
+  }
+  function stopTourTyping() {
+    clearTimeout(tour.typing);
+    tour.typing = null;
+  }
+
+  async function playBeat(index) {
+    if (!tour.active) return;
+    tour.beat = index;
+    tour.done = false;
+    renderNarrator();
+    var gen = tour.gen;
+    await BEATS[index].run();
+    if (!tour.active || gen !== tour.gen) return;
+    renderNarrator();
+    if (tour.mode === "auto" && tour.playing) {
+      await tourDelay(1600);
+      if (!tour.active || gen !== tour.gen || !tour.playing) return;
+      if (index + 1 >= BEATS.length) finishTour();
+      else playBeat(index + 1);
+    }
+  }
+
+  function finishTour() {
+    tour.done = true;
+    tour.playing = false;
+    clearSpot();
+    renderNarrator();
+  }
+
+  function startTour(mode) {
+    stopTourTimers();
+    stopTourTyping();
+    tour.gen += 1;
+    try { localStorage.removeItem(STORE_KEY); } catch (e) { /* ignore */ }
+    state = freshState();
+    ui.overlay = null; ui.voiceNote = "";
+    tour.active = true;
+    tour.mode = mode || "auto";
+    tour.playing = tour.mode === "auto";
+    tour.speed = 1;
+    tour.beat = 0;
+    tour.done = false;
+    render();
+    renderNarrator();
+    playBeat(0);
+  }
+
+  function closeTour() {
+    stopTourTimers();
+    stopTourTyping();
+    tour.gen += 1;
+    tour.active = false;
+    tour.playing = false;
+    tour.done = false;
+    clearSpot();
+    renderNarrator();
   }
 
   /* ---------- Boot ---------- */

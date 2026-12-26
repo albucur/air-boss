@@ -1,25 +1,27 @@
 # Air Boss Status
 
-- **Current version:** v1.0.0 (Milestone 1)
+- **Current version:** v1.1.0 (Milestone 2)
 - **State:** Published
 - **Live URL:** https://albucur.github.io/air-boss/
 - **Visual direction:** Swatch 02 · Night Cockpit
 
-## Milestone 1 scope
+## Milestone 2 scope
 
 | Area | Status |
 | --- | --- |
-| Principal Command Bar, three prompt intents, confirmation and answer cards | Done |
-| Decisions Waiting on You, Program Pulse, Candid Quarterly Letter | Done |
-| Crew / Mgmt Co. receiver: accept operational control, flag issue, submit receipt | Done |
-| EA and CFO demo modes | Done |
-| DOM / Shop and Security placeholders | Done |
-| Role switcher (Owner Side and Receiver Side) | Done |
-| Live Demo Controls and Reset Demo | Done |
-| PWA manifest, icon, service worker `air-boss-v1.0.0` | Done |
+| Own Tail vs. Charter comparator | Done |
+| Invoice audit, Authorize Pushback, Release Payment, Desk Savings Captured YTD | Done |
+| Crew pre-flight release, live flight status, completed trip, flag presets | Done |
+| Authorized Flyer request gate | Done |
+| EA Copy Trip Sheet, Schengen warning, vendor details | Done |
+| CFO Export SIFL / Trip CSV | Done |
+| DOM five-stage inspection bar and squawk detail | Done |
+| Security ramp and tail-privacy brief synced to flight status | Done |
+| Demo It For Me tour, Auto-Play and Click-to-Advance | Done |
+| PWA service worker cache `air-boss-v1.1.0` | Done |
 
 ## QA gate
 
-- Automated Playwright suite: 45 of 45 checks passed (three Principal prompts, custom prompt parsing, Approve & Send to Crew, Crew flag to Principal decision, Crew operational control acceptance, Crew receipt to CFO, SIFL toggle, EA ramp share to Security, DOM updates, decision approvals, persistence, Demo presets and Reset Demo, service worker cache, 44px touch targets, no horizontal overflow, zero console or page errors).
+- Automated Playwright suite: 103 of 103 checks passed locally, covering the v1.0.0 flows plus Own Tail vs. Charter, invoice pushback savings math, crew readiness and Airborne / Landed sync, Authorized Flyer approve and decline, EA Copy Trip Sheet, CFO CSV export, DOM stages, Security sync, and the full Demo It For Me tour in Auto-Play and Click-to-Advance.
 - Zero em dashes across all files.
 - Visual QA contact sheet reviewed: 6 iPhone 390 × 844 screens.

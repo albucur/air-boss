@@ -6,21 +6,25 @@ Live demo: https://albucur.github.io/air-boss/
 
 ## Version
 
-Milestone 1 · v1.0.0 · Night Cockpit visual direction · iPhone-first installable PWA.
+Milestone 2 · v1.1.0 · Night Cockpit visual direction · iPhone-first installable PWA.
 
-## What is in v1.0.0
+## What is in v1.1.0
 
-- **Principal (full interactive v1):** natural-language Command Bar with voice mic (Web Speech API, with a typed fallback) and sample prompt chips. Three intents are live:
-  - Dispatch: "Call my pilots to be ready for a 0730 departure to Le Bourget, 5 pax, next day to Cannes" returns a Trip Brief & Confirmation Card. Custom prompts with other cities, times, and passenger counts are parsed too.
-  - Maintenance: "What's the status of my plane's inspection? When is it back from the shop?" returns a Shop Status Brief.
-  - Billing: "Summarize bills for this trip" or "Summarize bills for this repair" returns a Cost & Audit Summary.
-  - Decisions Waiting on You queue with Approve, Hold, and Call Me, plus a Program Pulse strip and the Candid Quarterly Letter.
-- **Crew / Mgmt Co. (full receiver v1):** incoming brief queue, Accept Operational Control & Confirm, Flag Issue to Desk, and Submit Trip / FBO Receipt.
-- **EA and CFO (live demo mode):** trip logistics, manifest and APIS checklist, handoffs, Share Ramp Brief to Security, invoice reconciliation, Personal / Business (SIFL) tags, audit export preview, and the 6-folder Document Room.
-- **DOM / Shop and Security (receiver placeholders):** shop phase and RTS updates, over-threshold squawk push, and the read-only ramp and tail-privacy brief.
-- **Live Demo Controls:** custom Trip, Shop Visit / Overrun, and Bill injection, plus presets for the Le Bourget / Cannes trip, a crew flag, a shop overrun, and Reset Demo.
+- **Principal (full interactive v1):** natural-language Command Bar with voice mic and sample prompt chips for dispatch, maintenance, billing, Own Tail vs. Charter, and YTD savings.
+  - Dispatch: "Call my pilots to be ready for a 0730 departure to Le Bourget, 5 pax, next day to Cannes" returns a Trip Brief with a Desk Verdict.
+  - Compare: "Fly to Aspen Friday afternoon or should we charter?" returns the Own Tail vs. Vetted Supplemental Charter card. The same card appears when a dispatch is requested while the aircraft is In Shop.
+  - Savings: "Show YTD savings and quarterly letter" returns Desk Savings Captured YTD and opens the Candid Quarterly Letter, which breaks cost per hour into Fixed, Variable, and Reserves.
+  - Decisions Waiting on You, including Authorized Flyer requests with Approve and Decline.
+- **Crew / Mgmt Co. (full receiver v1):** four pre-flight readiness toggles, Accept Operational Control & Confirm, four flag presets, live Preflight / Airborne / Landed status, receipt submission, and one completed trip with actual vs. estimated block time.
+- **EA:** named passenger roster, Schengen passport-expiry warning on Guest 2, vendor details for FBO, catering, and ground car, Copy Trip Sheet, and Share Ramp Brief to Security.
+- **CFO:** four monthly invoices with billed vs. contract rate, Authorize Pushback, Release Payment, Desk Savings Captured YTD, SIFL tags, and Export SIFL / Trip CSV.
+- **Spouse · Authorized Flyer:** request-only role with no finance access. A Nantucket request lands in the Principal's Decisions.
+- **DOM / Shop:** interactive five-stage 24-month inspection bar (Induction, Teardown, Squawk Review, Reassembly, RTS) and a structured squawk detail card.
+- **Security:** Ramp and Tail-Privacy Brief with PIA / LADD Active, ramp-to-car clearance, local EP contact, and flight status synced from the crew.
+- **Demo It For Me:** self-driving tour in Auto-Play (1x / 1.5x, Pause / Resume) or Click-to-Advance, with a narrator bar, gold spotlight, and character-by-character typing across the Principal, Crew, EA, Security, DOM, and CFO loop.
+- **Live Demo Controls:** custom Trip, Shop Visit / Overrun, and Bill injection, presets, Authorized Flyer trigger, and Reset Demo.
 
-All six roles share one reactive state stored in the browser's localStorage, so one approval re-renders every role live.
+All roles share one reactive state stored in the browser's localStorage, so one approval re-renders every role live.
 
 ## Operational control
 
@@ -30,11 +34,11 @@ Air Boss briefs the crew. The chief pilot or operator accepts FAA Part 91/135 op
 
 | File | Purpose |
 | --- | --- |
-| `index.html` | App shell, top bar, view, tab bar, overlays |
+| `index.html` | App shell, top bar, view, narrator bar, tab bar, overlays |
 | `styles.css` | Night Cockpit design system and iPhone-first layout |
-| `app.js` | State store, prompt parser, role views, demo controls |
+| `app.js` | State store, prompt parser, role views, demo controls, Demo It For Me tour |
 | `manifest.json` | PWA manifest |
-| `sw.js` | Service worker, cache `air-boss-v1.0.0` |
+| `sw.js` | Service worker, cache `air-boss-v1.1.0` |
 | `icon.svg` | App icon |
 | `STATUS.md`, `CHANGES.md`, `PATCH-LIST.md` | Living release docs |
 
