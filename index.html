@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
+<meta name="theme-color" content="#0B1523">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Air Boss">
+<meta name="description" content="Air Boss by Decision Height. Say it or type it, and your Aviation Desk turns it into a clear decision.">
+<title>Air Boss by Decision Height · v1.0.0</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon.svg">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="stage">
+  <div class="phone" id="phone">
+    <header class="topbar">
+      <div class="brandrow">
+        <div class="brand">
+          <div class="wordmark">AIR BOSS</div>
+          <div class="bylabel">by Decision Height</div>
+        </div>
+        <div class="topactions">
+          <button class="calldesk" data-action="open-desk" data-testid="call-desk" aria-label="Call My Desk">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h3.5l1.8 4.4-2.2 1.4a11 11 0 0 0 5.1 5.1l1.4-2.2L19 14.5V18a2 2 0 0 1-2 2A15 15 0 0 1 3 6a2 2 0 0 1 2-2z"/></svg>
+            <span>Call Desk</span>
+          </button>
+          <button class="demobtn" data-action="open-demo" data-testid="demo-btn" aria-label="Open Live Demo Controls">Demo</button>
+        </div>
+      </div>
+      <div class="pillrow">
+        <div class="pill tail" id="tailPill" data-testid="tail-pill"></div>
+        <button class="pill role" data-action="open-roles" data-testid="role-switcher" aria-haspopup="dialog">
+          <span id="roleLabel">Principal</span>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9.5l6 6 6-6"/></svg>
+        </button>
+      </div>
+    </header>
+    <main class="view" id="view" tabindex="-1"></main>
+    <nav class="tabbar" id="tabbar" aria-label="Main"></nav>
+    <div class="overlay" id="overlay" hidden></div>
+    <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+  </div>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

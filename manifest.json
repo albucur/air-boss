@@ -1,0 +1,19 @@
+{
+  "name": "Air Boss by Decision Height",
+  "short_name": "Air Boss",
+  "description": "The Principal's app for working with the Decision Height Aviation Desk.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0B1523",
+  "theme_color": "#0B1523",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
