@@ -1,17 +1,18 @@
-/* Air Boss v1.0.0 by Decision Height · reactive demo app, no dependencies */
+/* Air Boss v1.1.0 by Decision Height · reactive demo app, no dependencies */
 (function () {
   "use strict";
 
-  var VERSION = "1.0.0";
-  var STORE_KEY = "air-boss-state-v1";
+  var VERSION = "1.1.0";
+  var STORE_KEY = "air-boss-state-v1.1";
 
   var ROLES = {
     principal: { label: "Principal", side: "Owner", tag: "Full v1", desc: "Say it or type it, decide, and see where the program stands." },
     ea: { label: "EA", side: "Owner", tag: "Demo Mode", desc: "Flight coordinator: manifests, passports, and ground handoffs." },
     cfo: { label: "CFO", side: "Owner", tag: "Demo Mode", desc: "Finance: invoice reconciliation, SIFL tags, and exports." },
     crew: { label: "Crew / Mgmt Co.", side: "Receiver", tag: "Full Receiver v1", desc: "Chief pilot or management company account manager." },
-    dom: { label: "DOM / Shop", side: "Receiver", tag: "Demo Placeholder", desc: "Director of maintenance or MRO shop updates." },
-    security: { label: "Security", side: "Receiver", tag: "Placeholder", desc: "Close protection ramp and tail-privacy brief." }
+    dom: { label: "DOM / Shop", side: "Receiver", tag: "Demo Mode", desc: "Director of maintenance or MRO shop updates." },
+    security: { label: "Security", side: "Receiver", tag: "Demo Mode", desc: "Close protection ramp and tail-privacy brief." },
+    flyer: { label: "Spouse · Flyer", side: "Owner", tag: "Request Only", desc: "Authorized flyer: request trips, no finance access." }
   };
 
   var PLACES = [
@@ -67,7 +68,7 @@
         facility: "Savannah Service Center",
         inspection: "24-Month Inspection",
         phaseIndex: 2,
-        phases: ["Induction", "Inspection", "Squawk Repair", "Reassembly", "Test Flight"],
+        phases: ["Induction", "Teardown", "Squawk Review", "Reassembly", "RTS"],
         rts: "Jan 8",
         rtsNote: "On Track",
         approved: 42000,
@@ -135,6 +136,21 @@
           status: "open", source: "shop"
         }
       ],
+      invoices: [
+        { id: "INV-01", vendor: "Contract Fuel Card", period: "December", category: "Fuel", billed: 96400, contract: 96400, note: "All uplifts at the contracted into-plane rate. Clean.", status: "open" },
+        { id: "INV-02", vendor: "Savannah Service Center", period: "December", category: "MRO", billed: 54800, contract: 48500, note: "Unapproved overtime labor of $6,300 billed on the squawk. Push back to the quoted rate.", status: "open" },
+        { id: "INV-03", vendor: "Palm Beach FBO", period: "December", category: "Handling", billed: 7250, contract: 3850, note: "Duplicate handling fee of $3,400 billed twice on the same turnaround.", status: "open" },
+        { id: "INV-04", vendor: "Hull and Liability Underwriter", period: "Annual", category: "Insurance", billed: 142000, contract: 142000, note: "Renewal matches the bound quote. Clean.", status: "open" }
+      ],
+      savingsBase: 24600,
+      flyerSubmitted: false,
+      history: [
+        {
+          id: "T-00", title: "Washington Day Trip", status: "completed", date: "Dec 12",
+          legs: [{ day: "Dec 12", time: "0745", from: HOME, to: { name: "Washington", icao: "KIAD" }, pax: 3 }],
+          pax: 3, estHours: 2.0, actualHours: 2.1, crew: "Capt. R. Hale · F/O M. Ortiz", use: "Business"
+        }
+      ],
       crewInboxCleared: [],
       activity: []
     };
@@ -169,9 +185,29 @@
   function pendingDecisions() { return state.decisions.filter(function (d) { return d.status === "pending"; }); }
   function crewPending() { return state.trips.filter(function (t) { return t.status === "awaiting" || t.status === "flagged"; }); }
   function statusLabel(s) {
-    return { awaiting: "Awaiting Crew", confirmed: "Crew Confirmed", flagged: "Crew Flagged", scheduled: "Scheduled" }[s] || s;
+    return { awaiting: "Awaiting Crew", confirmed: "Crew Confirmed", flagged: "Crew Flagged", scheduled: "Scheduled", completed: "Completed" }[s] || s;
   }
   function statusClass(s) { return s === "confirmed" ? "green" : s === "flagged" ? "red" : "amber"; }
+
+  function findInvoice(id) { return (state.invoices || []).filter(function (b) { return b.id === id; })[0]; }
+  function savingsCaptured() {
+    var n = state.savingsBase || 0;
+    (state.invoices || []).forEach(function (inv) { if (inv.status === "pushback") n += Math.max(0, inv.billed - inv.contract); });
+    return n;
+  }
+  function tailStatus() {
+    var air = state.trips.some(function (t) { return t.flightPhase === "airborne"; });
+    if (air) return "Airborne";
+    var landed = state.trips.some(function (t) { return t.flightPhase === "landed"; });
+    if (landed && state.aircraft.status !== "In Shop") return "Landed";
+    return state.aircraft.status;
+  }
+  function flightLabel(t) {
+    return { preflight: "Preflight", airborne: "Airborne", landed: "Landed" }[t.flightPhase] || "Preflight";
+  }
+  function isSchengen(t) {
+    return t.legs.some(function (l) { return /^(LF|LS|LI|LE|LP|ED|EH|EB|LO|LG)/.test(l.to.icao) || /^(LF|LS|LI|LE|LP)/.test(l.from.icao); });
+  }
 
   function financeSummary() {
     var hours = state.finance.baseHours, spend = state.finance.baseSpend;
@@ -284,12 +320,16 @@
       if (m) dests = [{ name: m[1], icao: "TBD" }];
       else { dests = [{ name: "Destination to confirm", icao: "TBD" }]; unknown = true; }
     }
+    if (!parseTime(text) && /\bafternoon\b/i.test(text)) time = "1400";
+    if (!parseTime(text) && /\bmorning\b/i.test(text)) time = "0900";
     var legs = [];
     var prev = origin;
     var dayWords = [];
     dests.forEach(function (d, i) {
       var day = i === 0 ? "Tomorrow" : "Next day";
       if (i === 0 && /\btoday|tonight\b/.test(lower)) day = "Today";
+      var wd = lower.match(/\b(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/);
+      if (i === 0 && wd) day = wd[1].charAt(0).toUpperCase() + wd[1].slice(1);
       if (i > 0 && /next day|following day|day after|next morning/.test(lower)) day = "Next day";
       legs.push({ day: day, time: i === 0 ? time : "1000", from: prev, to: d, pax: pax });
       prev = d;
@@ -310,10 +350,29 @@
       : "Feasible with your aircraft and crew. Recommend Approve and Send to Crew.";
     if (state.aircraft.status === "In Shop") verdict = "Your aircraft is in the shop. The Desk can line up vetted supplemental lift if the RTS slips. Ask the Desk first.";
     if (unknown) verdict = "The Desk could not read a destination. Add the city, or ask the Desk to confirm.";
-    return { kind: "dispatch", text: text, legs: legs, pax: pax, flags: flags, estCost: est, estHours: hours, verdict: verdict, sent: false, asked: false, intl: intl };
+    var ans = { kind: "dispatch", text: text, legs: legs, pax: pax, flags: flags, estCost: est, estHours: hours, verdict: verdict, sent: false, asked: false, intl: intl };
+    var wantsCompare = /\b(charter|compare|comparison)\b/.test(lower);
+    if ((wantsCompare || state.aircraft.status === "In Shop") && !unknown) attachCompare(ans);
+    return ans;
+  }
+
+  function attachCompare(ans) {
+    var inShop = state.aircraft.status === "In Shop";
+    var charterCost = Math.max(ans.estCost, 18600);
+    var ownCost = charterCost + 14200;
+    ans.compare = {
+      ownCost: ownCost,
+      charterCost: charterCost,
+      deadhead: 3.5,
+      operator: "Wyvern Wingman · ARGUS Platinum super-midsize",
+      inShop: inShop,
+      verdict: inShop ? "Own tail is in shop – vetted charter keeps your schedule intact" : "Charter wins by $14,200 – saves 3.5 hrs deadhead",
+      choice: null
+    };
   }
 
   function parsePrompt(text) {
+    if (/\b(savings|quarterly letter)\b/i.test(text)) return { kind: "savings", text: text };
     var intent = detectIntent(text);
     if (intent === "maintenance") return { kind: "maintenance", text: text, asked: false };
     if (intent === "billing") return { kind: "billing", text: text, scope: /repair|shop|maintenance|inspection|squawk/i.test(text) ? "repair" : "trip", acted: null };
@@ -322,9 +381,9 @@
 
   /* ---------- Trip creation ---------- */
   function manifestFor(pax) {
-    var names = ["Principal", "Spouse", "Guest 1", "Guest 2", "Guest 3", "Guest 4", "Guest 5", "Guest 6", "Guest 7", "Guest 8"];
+    var names = ["Principal", "Spouse", "CFO", "Guest 1", "Guest 2", "Guest 3", "Guest 4", "Guest 5", "Guest 6", "Guest 7"];
     var out = [];
-    for (var i = 0; i < Math.min(pax, names.length); i++) out.push({ name: names[i], passport: i === 0 });
+    for (var i = 0; i < Math.min(pax, names.length); i++) out.push({ name: names[i], passport: names[i] !== "Guest 2" });
     return out;
   }
   function tripTitle(legs) {
@@ -337,7 +396,8 @@
       legs: a.legs, pax: a.pax, estCost: a.estCost, estHours: a.estHours,
       crew: "Capt. R. Hale · F/O M. Ortiz", flags: a.flags, verdict: a.verdict,
       manifest: manifestFor(a.pax), handoffs: { fbo: false, catering: false, car: false },
-      rampShared: false, rampSharedAt: null, use: a.intl ? "Business" : "Personal", billApproved: false, flagNote: null, counted: true
+      rampShared: false, rampSharedAt: null, use: a.intl ? "Business" : "Personal", billApproved: false, flagNote: null, counted: true,
+      flightPhase: null, ready: { duty: false, slots: false, weather: false, fuel: false }
     };
     state.trips.unshift(trip);
     log("Trip brief sent to crew: " + trip.title);
@@ -349,9 +409,10 @@
 
   function renderChrome() {
     var a = state.aircraft;
-    var cls = a.status === "In Shop" ? " shop" : a.status === "Airborne" ? " air" : "";
+    var ts = tailStatus();
+    var cls = ts === "In Shop" ? " shop" : (ts === "Airborne" || ts === "Landed") ? " air" : "";
     $("tailPill").className = "pill tail" + cls;
-    $("tailPill").innerHTML = '<span class="dot"></span><span>' + esc(state.tail) + '</span><span class="sep">·</span><span class="st">' + esc(a.status) + "</span>";
+    $("tailPill").innerHTML = '<span class="dot"></span><span>' + esc(state.tail) + '</span><span class="sep">·</span><span class="st" data-testid="tail-status">' + esc(ts) + "</span>";
     var r = ROLES[state.role];
     $("roleLabel").innerHTML = esc(r.label) + ' <span class="side">' + esc(r.side) + "</span>";
 
@@ -371,9 +432,38 @@
     }).join("") + "</div>";
   }
 
+  function compareHtml(a) {
+    var c = a.compare;
+    var booked = c.choice === "charter";
+    var dest = a.legs[0].to.name;
+    var actions;
+    if (booked) {
+      actions = '<div class="actions"><button class="btn done grow" disabled data-testid="charter-booked">Vetted Charter Approved · Added to Trips</button></div>';
+    } else {
+      actions = '<div class="actions"><button class="btn primary grow" data-action="approve-charter" data-testid="approve-charter">Approve Vetted Charter</button></div>' +
+        '<div class="actions" style="margin-top:8px"><button class="btn secondary grow" data-action="use-own-tail" data-testid="use-own-tail">Use Own Tail Instead</button>' +
+        '<button class="btn secondary" data-action="ask-desk-answer" data-testid="ask-desk">' + (a.asked ? "Desk Asked" : "Ask Desk") + "</button></div>";
+    }
+    return '<section class="card hi" data-testid="card-compare"><div class="cardtop"><span class="eyebrow">Own Tail vs. Charter</span><span class="tag gold">' + esc(dest) + " · " + esc(a.legs[0].day) + " " + esc(a.legs[0].time) + '</span></div>' +
+      legsHtml(a.legs) +
+      '<div class="compare" data-testid="compare-grid">' +
+      '<div class="cmp"><div class="k">Own Tail</div><div class="who">' + esc(state.tail) + '</div><div class="sub">' + esc(state.aircraft.type) + (c.inShop ? " · In Shop" : "") + '</div>' +
+      '<div class="amt num">' + money(c.ownCost) + '</div><div class="sub">all-in, incl. ' + c.deadhead + ' hrs reposition</div></div>' +
+      '<div class="cmp win"><div class="k">Vetted Charter</div><div class="who">Supplemental</div><div class="sub">' + esc(c.operator) + '</div>' +
+      '<div class="amt num">' + money(c.charterCost) + '</div><div class="sub">all-in, no deadhead</div></div>' +
+      '</div>' +
+      '<div class="flags"><span class="flag est">Saves ' + money(c.ownCost - c.charterCost) + '</span><span class="flag"><i class="fdot green"></i>' + c.deadhead + ' hrs deadhead saved</span></div>' +
+      verdictHtml(c.verdict) + actions +
+      (a.asked && !booked ? '<p class="note" data-testid="asked-note">Your Desk has the comparison and will call you shortly.</p>' : "") +
+      '<p class="note">A charter operator holds operational control of a supplemental flight. The Desk vets the operator before you approve.</p></section>';
+  }
+
   function answerHtml() {
     var a = state.answer;
     if (!a) return "";
+    if (a.kind === "dispatch" && a.compare && a.compare.choice !== "own") {
+      return compareHtml(a);
+    }
     if (a.kind === "dispatch") {
       var flags = a.flags.map(function (f) { return '<span class="flag"><i class="fdot ' + f.tone + '"></i>' + esc(f.text) + "</span>"; }).join("");
       var actions;
@@ -406,6 +496,15 @@
         verdictHtml(v, over > 0 && !ac.overrunApproved ? "flagged" : "") +
         '<div class="actions"><button class="btn primary grow" data-action="approve-overrun" data-testid="approve-overrun"' + (ac.overrunApproved ? " disabled" : "") + ">" + (ac.overrunApproved ? "Overrun Approved" : "Approve Overrun") + '</button><button class="btn secondary" data-action="call-dom" data-testid="call-dom">Call DOM</button></div></section>';
     }
+    if (a.kind === "savings") {
+      var f = financeSummary();
+      var pushed = (state.invoices || []).filter(function (i) { return i.status === "pushback"; }).length;
+      return '<section class="card hi" data-testid="card-savings"><div class="cardtop"><span class="eyebrow">Program Summary &amp; Savings</span><span class="tag gold">Year to Date</span></div>' +
+        '<div class="pulse" style="margin-top:10px"><div class="stat"><div class="k">Desk Savings Captured YTD</div><div class="v num" data-testid="savings-card-value">' + money(savingsCaptured()) + '</div><div class="s good">' + pushed + ' pushback' + (pushed === 1 ? "" : "s") + ' authorized this cycle</div></div>' +
+        '<div class="stat"><div class="k">True All-In Cost / Hr</div><div class="v num">' + money(f.rate) + '/hr</div><div class="s">Plan ' + money(f.plan) + '/hr</div></div></div>' +
+        verdictHtml("Recovered on a duplicate FBO handling fee and unapproved shop overtime. Two flagged December invoices are still open for pushback.") +
+        '<div class="actions"><button class="btn primary grow" data-action="open-letter" data-testid="savings-open-letter">Read the Candid Quarterly Letter</button></div></section>';
+    }
     if (a.kind === "billing") {
       var bills = state.bills.filter(function (b) { return b.kind === a.scope; });
       if (!bills.length) bills = state.bills.slice(0, 1);
@@ -432,13 +531,16 @@
       '<div class="decverdict"><b>Desk:</b> ' + esc(d.verdict) + "</div>";
     if (d.status === "pending") {
       body += '<div class="decbtns"><button class="btn small primary" data-action="decide" data-id="' + d.id + '" data-choice="approved" data-testid="approve-' + d.id + '">Approve</button>' +
-        '<button class="btn small secondary" data-action="decide" data-id="' + d.id + '" data-choice="held" data-testid="hold-' + d.id + '">Hold</button>' +
+        (d.kind === "flyer"
+          ? '<button class="btn small secondary" data-action="decide" data-id="' + d.id + '" data-choice="declined" data-testid="decline-' + d.id + '">Decline</button>'
+          : '<button class="btn small secondary" data-action="decide" data-id="' + d.id + '" data-choice="held" data-testid="hold-' + d.id + '">Hold</button>') +
         '<button class="btn small secondary" data-action="call-desk-decision" style="flex:.7">Call Me</button></div>';
     } else {
-      body += '<div class="decstate ' + d.status + '" data-testid="state-' + d.id + '">' + (d.status === "approved" ? "Approved by you" : "On hold · Desk following up") + "</div>";
+      body += '<div class="decstate ' + d.status + '" data-testid="state-' + d.id + '">' + (d.status === "approved" ? "Approved by you" : d.status === "declined" ? "Declined · request closed" : "On hold · Desk following up") + "</div>";
     }
     return '<article class="card decision' + (d.priority && d.status === "pending" ? " priority" : "") + '" data-testid="decision-' + d.id + '">' +
-      (d.priority ? '<div class="cardtop" style="margin-bottom:6px"><span class="eyebrow">High Priority</span><span class="tag red">Crew or Shop Flag</span></div>' : "") + body + "</article>";
+      (d.priority && d.kind !== "flyer" ? '<div class="cardtop" style="margin-bottom:6px"><span class="eyebrow">High Priority</span><span class="tag red">Crew or Shop Flag</span></div>' : "") +
+      (d.kind === "flyer" ? '<div class="cardtop" style="margin-bottom:6px"><span class="eyebrow">Authorized Flyer Request</span><span class="tag gold">Spouse</span></div>' : "") + body + "</article>";
   }
 
   function pulseHtml() {
@@ -449,6 +551,7 @@
       '<div class="stat"><div class="k">YTD Hours</div><div class="v num" data-testid="pulse-hours">' + (Math.round(f.hours * 10) / 10) + ' hrs</div><div class="s">Plan 150 hrs</div></div>' +
       '<div class="stat"><div class="k">True All-In Cost / Hr</div><div class="v num" data-testid="pulse-rate">' + money(f.rate) + '/hr</div><div class="s ' + (diff >= 0 ? "good" : "warn") + '">vs. ' + money(f.plan) + " plan</div></div>" +
       '<button class="stat letter" data-action="open-letter" data-testid="open-letter"><div class="k">Quarterly Letter</div><div class="v">Candid Quarterly Letter</div><div class="s">Q4 · Read in one tap</div></button>' +
+      '<div class="stat wide savings" data-testid="pulse-savings"><div class="k">Desk Savings Captured YTD</div><div class="v num" data-testid="savings-ytd">' + money(savingsCaptured()) + '</div><div class="s good">Recovered by your Desk on audited invoices</div></div>' +
       "</div>";
   }
 
@@ -463,6 +566,8 @@
       '<button class="chip" data-action="sample" data-sample="maintenance" data-testid="chip-maintenance"><b>Shop</b> Inspection status</button>' +
       '<button class="chip" data-action="sample" data-sample="billing" data-testid="chip-billing"><b>Bills</b> Summarize this trip</button>' +
       '<button class="chip" data-action="sample-repair" data-testid="chip-repair"><b>Bills</b> Summarize this repair</button>' +
+      '<button class="chip" data-action="sample-charter" data-testid="chip-charter"><b>Compare</b> Aspen or charter?</button>' +
+      '<button class="chip" data-action="sample-savings" data-testid="chip-savings"><b>Savings</b> YTD and quarterly letter</button>' +
       "</div>" + (ui.voiceNote ? '<p class="hint" data-testid="voice-note">' + esc(ui.voiceNote) + "</p>" : "");
   }
 
@@ -486,9 +591,15 @@
       (opts.extra || "") + "</article>";
   }
 
+  function historyHtml(h) {
+    return '<article class="card" data-testid="history-' + h.id + '"><div class="cardtop"><span class="eyebrow">' + esc(h.title) + '</span><span class="tag green">Completed</span></div>' +
+      legsHtml(h.legs) + '<dl class="kv"><dt>Block time</dt><dd data-testid="history-block">' + h.actualHours.toFixed(1) + " hrs actual vs " + h.estHours.toFixed(1) + " hrs est</dd><dt>Crew</dt><dd>" + esc(h.crew) + "</dd><dt>Use</dt><dd>" + esc(h.use) + "</dd></dl></article>";
+  }
+
   function principalTrips() {
     return '<div class="stack"><div class="sechead">Upcoming Trips<span class="spacer"></span><span>' + state.trips.length + "</span></div>" +
-      state.trips.map(function (t) { return tripCardHtml(t); }).join("") +
+      state.trips.map(function (t) { return tripCardHtml(t, { extra: t.flightPhase ? '<p class="small" style="margin-top:8px">Flight status · <b>' + flightLabel(t) + "</b></p>" : (t.source === "charter" ? '<p class="small muted" style="margin-top:8px">Supplemental charter · ' + esc(t.crew) + "</p>" : "") }); }).join("") +
+      '<div class="sechead">Completed</div>' + (state.history || []).map(historyHtml).join("") +
       '<p class="note">Approved trip briefs appear here the moment you send them to crew. Status turns green when the operator confirms.</p></div>';
   }
 
@@ -522,23 +633,77 @@
       "</article>";
   }
 
+  function invoiceHtml(inv, canAct) {
+    var diff = inv.billed - inv.contract;
+    var flagged = diff > 0;
+    var statusTag = inv.status === "pushback" ? '<span class="tag amber" data-testid="inv-status-' + inv.id + '">Pushback Active</span>' :
+      inv.status === "released" ? '<span class="tag green" data-testid="inv-status-' + inv.id + '">Released for Payment</span>' :
+      '<span class="tag ' + (flagged ? "red" : "green") + '" data-testid="inv-status-' + inv.id + '">' + (flagged ? "Desk Audit: Flagged" : "Desk Audit: Clean") + "</span>";
+    var detail = "";
+    if (flagged) {
+      detail = '<div class="auditline"><div class="row"><span class="l">Billed</span><span class="r">' + money(inv.billed) + '</span></div>' +
+        '<div class="row"><span class="l">Contract rate</span><span class="r">' + money(inv.contract) + '</span></div>' +
+        '<div class="row"><span class="l">Desk audit pushback note</span><span class="r"></span></div>' +
+        '<p class="small" style="margin-top:-4px">' + esc(inv.note) + "</p>" +
+        '<div class="row"><span class="l"><b>Recoverable savings</b></span><span class="r" style="color:var(--goldtext)">' + money(diff) + "</span></div></div>";
+    } else {
+      detail = '<div class="row"><span class="l">Billed · matches contract</span><span class="r">' + money(inv.billed) + "</span></div><p class=\"small muted\" style=\"margin-top:6px\">" + esc(inv.note) + "</p>";
+    }
+    var btns = "";
+    if (canAct && inv.status === "open") {
+      btns = '<div class="decbtns">' + (flagged ? '<button class="btn small primary" data-action="invoice-pushback" data-id="' + inv.id + '" data-testid="pushback-' + inv.id + '">Authorize Pushback</button>' : "") +
+        '<button class="btn small secondary" data-action="invoice-release" data-id="' + inv.id + '" data-testid="release-' + inv.id + '">Release Payment</button></div>';
+    } else if (inv.status === "pushback") {
+      btns = '<div class="decstate held" data-testid="pushback-note-' + inv.id + '">Pushback active · ' + money(diff) + " added to Desk Savings Captured</div>";
+    } else if (inv.status === "released") {
+      btns = '<div class="decstate approved">Released for payment</div>';
+    }
+    return '<article class="card" data-testid="invoice-' + inv.id + '"><div class="cardtop"><span class="eyebrow">' + esc(inv.category) + " · " + esc(inv.period) + "</span>" + statusTag + "</div>" +
+      '<h3 class="sub" style="margin-top:6px">' + esc(inv.vendor) + "</h3>" + detail + btns + "</article>";
+  }
+
+  function savingsStatHtml() {
+    return '<div class="stat wide savings" data-testid="finance-savings"><div class="k">Desk Savings Captured YTD</div><div class="v num">' + money(savingsCaptured()) + '</div><div class="s good">Baseline ' + money(state.savingsBase) + " plus authorized pushbacks</div></div>";
+  }
+
   function principalFinance() {
     var f = financeSummary();
     return '<div class="stack"><section class="card"><div class="cardtop"><span class="eyebrow">True All-In Cost</span><span class="tag">Year to Date</span></div>' +
       '<div class="pulse" style="margin-top:10px"><div class="stat"><div class="k">Cost / Hr</div><div class="v num">' + money(f.rate) + '</div><div class="s">Plan ' + money(f.plan) + '/hr</div></div>' +
-      '<div class="stat"><div class="k">YTD Spend</div><div class="v num">' + money(f.spend) + '</div><div class="s num">' + (Math.round(f.hours * 10) / 10) + " hrs flown</div></div></div></section>" +
+      '<div class="stat"><div class="k">YTD Spend</div><div class="v num">' + money(f.spend) + '</div><div class="s num">' + (Math.round(f.hours * 10) / 10) + " hrs flown</div></div>" + savingsStatHtml() + "</div></section>" +
+      '<div class="sechead">Monthly Invoices · Desk Audit</div>' + state.invoices.map(function (inv) { return invoiceHtml(inv, true); }).join("") +
       '<div class="sechead">Trip &amp; Repair Bills</div>' + state.bills.map(function (b) { return billRowHtml(b, true); }).join("") +
       '<button class="btn secondary" data-action="open-letter">Read the Candid Quarterly Letter</button></div>';
   }
 
   /* ---------- Crew views ---------- */
+  function readyHtml(t) {
+    if (!t.ready) t.ready = { duty: false, slots: false, weather: false, fuel: false };
+    var items = [["duty", "Crew Duty OK"], ["slots", "Slots / PPR"], ["weather", "Weather / Alternates"], ["fuel", "Fuel Release"]];
+    var done = items.filter(function (it) { return t.ready[it[0]]; }).length;
+    return '<div class="sechead" style="padding-left:0;margin-top:12px">Pre-Flight Release · ' + done + '/4</div><div class="readygrid" data-testid="ready-' + t.id + '">' +
+      items.map(function (it) {
+        return '<button class="ready' + (t.ready[it[0]] ? " on" : "") + '" data-action="crew-ready" data-id="' + t.id + '" data-key="' + it[0] + '" data-testid="ready-' + t.id + "-" + it[0] + '"><span class="box">' + ICON.check + "</span>" + it[1] + "</button>";
+      }).join("") + "</div>";
+  }
+  function flightCtlHtml(t) {
+    if (!t.flightPhase) t.flightPhase = "preflight";
+    var steps = [["preflight", "Preflight"], ["airborne", "Airborne"], ["landed", "Landed"]];
+    return '<div class="sechead" style="padding-left:0;margin-top:12px">Live Flight Status</div><div class="seg flightseg" data-testid="flight-' + t.id + '">' +
+      steps.map(function (st) {
+        return '<button class="' + (t.flightPhase === st[0] ? "on" : "") + '" data-action="crew-flight" data-id="' + t.id + '" data-phase="' + st[0] + '" data-testid="flight-' + t.id + "-" + st[0] + '">' + st[1] + "</button>";
+      }).join("") + "</div>";
+  }
+
   function crewBriefHtml(t) {
     var extra = "";
     if (t.status === "awaiting" || t.status === "flagged") {
-      extra = '<div class="actions"><button class="btn primary grow" data-action="crew-accept" data-id="' + t.id + '" data-testid="crew-accept-' + t.id + '">Accept Operational Control &amp; Confirm</button></div>' +
+      extra = readyHtml(t) + '<div class="actions"><button class="btn primary grow" data-action="crew-accept" data-id="' + t.id + '" data-testid="crew-accept-' + t.id + '">Accept Operational Control &amp; Confirm</button></div>' +
         (t.status === "awaiting" ? '<div class="actions" style="margin-top:8px"><button class="btn danger grow" data-action="crew-flag-open" data-id="' + t.id + '" data-testid="crew-flag-' + t.id + '">Flag Issue to Desk</button></div>' : "");
+    } else if (t.source === "charter") {
+      extra = '<div class="actions"><button class="btn done grow" disabled>Charter Operator Holds Operational Control</button></div>';
     } else {
-      extra = '<div class="actions"><button class="btn done grow" disabled>Operational Control Accepted</button></div>';
+      extra = '<div class="actions"><button class="btn done grow" disabled>Operational Control Accepted</button></div>' + (t.status === "confirmed" ? flightCtlHtml(t) : "");
     }
     if (t.status === "awaiting" || t.status === "flagged") extra += '<p class="note">By accepting, the operator or captain confirms it holds FAA Part 91/135 operational control for this flight. Air Boss and the Desk only relay the brief.</p>';
     else extra += '<p class="note">Operational control accepted by the operator or captain. Air Boss and the Desk only relayed the brief.</p>';
@@ -563,7 +728,8 @@
       return '<div class="stack"><div class="sechead">Incoming Briefs' + (waiting.length ? '<span class="badge">' + waiting.length + "</span>" : "") + "</div>" +
         (waiting.length ? waiting.map(crewBriefHtml).join("") : '<div class="card empty" data-testid="crew-empty">No briefs waiting. Approved Principal briefs land here.</div>') +
         (state.tab === "trips" ? receiptFormHtml() : "") +
-        '<div class="sechead">Confirmed Flights</div>' + (done.length ? done.map(crewBriefHtml).join("") : '<div class="card empty">None yet.</div>') + "</div>";
+        '<div class="sechead">Confirmed Flights</div>' + (done.length ? done.map(crewBriefHtml).join("") : '<div class="card empty">None yet.</div>') +
+        '<div class="sechead">Completed</div>' + (state.history || []).map(historyHtml).join("") + "</div>";
     }
     if (state.tab === "aircraft") return '<div class="stack">' + aircraftCardHtml() + '<div class="mode placeholder">Crew can view aircraft readiness here. Shop updates come from the DOM / Shop role.</div></div>';
     return '<div class="stack">' + receiptFormHtml() + '<div class="sechead">Bills in Finance</div>' + state.bills.map(function (b) { return billRowHtml(b, false); }).join("") + "</div>";
@@ -573,21 +739,57 @@
   function checkHtml(action, id, key, label, on, meta) {
     return '<button class="check' + (on ? " on" : "") + '" data-action="' + action + '" data-id="' + id + '" data-key="' + key + '" data-testid="' + action + "-" + id + "-" + key + '"><span class="box">' + ICON.check + "</span><span>" + esc(label) + '</span><span class="meta">' + esc(meta || (on ? "Done" : "Open")) + "</span></button>";
   }
+  function vendorFor(t) {
+    var dest = t.legs[0].to.icao;
+    var map = {
+      LFPB: { fbo: "Signature Le Bourget", catering: "Lenotre Paris", car: "Blacklane Paris" },
+      LFMD: { fbo: "Swissport Cannes", catering: "Lenotre Riviera", car: "Blacklane Nice" },
+      KPBI: { fbo: "Atlantic Aviation KPBI", catering: "Palm Beach Flight Catering", car: "Carey Palm Beach" },
+      KASE: { fbo: "Atlantic Aviation Aspen", catering: "Aspen Flight Catering", car: "Aspen Chauffeur" },
+      KACK: { fbo: "Nantucket Memorial FBO", catering: "Island Flight Catering", car: "Nantucket Car Service" }
+    };
+    return map[dest] || { fbo: dest + " handling", catering: "Local flight catering", car: "Local chauffeur" };
+  }
+  function tripSheetText(t) {
+    var v = vendorFor(t);
+    var lines = ["Air Boss Trip Sheet · " + t.title, "Tail " + state.tail + " · " + statusLabel(t.status), ""];
+    t.legs.forEach(function (l, i) {
+      lines.push("Leg " + (i + 1) + ": " + l.day + " " + l.time + " · " + l.from.name + " (" + l.from.icao + ") to " + l.to.name + " (" + l.to.icao + ") · " + l.pax + " pax");
+    });
+    lines.push("");
+    lines.push("Passengers: " + t.manifest.map(function (p) { return p.name; }).join(", "));
+    lines.push("FBO: " + v.fbo);
+    lines.push("Catering: " + v.catering);
+    lines.push("Ground car: " + v.car);
+    if (t.flightPhase) lines.push("Flight status: " + flightLabel(t));
+    lines.push("");
+    lines.push("Prepared by the EA for Decision Height.");
+    return lines.join("\n");
+  }
+
   function eaView() {
     var banner = '<div class="mode">Demo Mode · EA / Flight Coordinator. Trip cards fill in automatically from Principal approvals.</div>';
     if (state.tab === "finance") return '<div class="stack">' + banner + '<div class="card empty">Finance detail lives with the CFO role. The EA sees catering and ground invoices only in Phase 2.</div></div>';
     if (state.tab === "aircraft") return '<div class="stack">' + banner + aircraftCardHtml() + "</div>";
     var cards = state.trips.map(function (t) {
       var paxDone = t.manifest.filter(function (p) { return p.passport; }).length;
+      var schengen = isSchengen(t);
+      var vendors = vendorFor(t);
       return '<article class="card" data-testid="ea-trip-' + t.id + '"><div class="cardtop"><span class="eyebrow">' + esc(t.title) + '</span><span class="tag ' + statusClass(t.status) + '">' + statusLabel(t.status) + "</span></div>" +
         legsHtml(t.legs) +
+        (t.flightPhase ? '<p class="small" style="margin-top:8px" data-testid="ea-flight-' + t.id + '">Crew flight status · <b>' + flightLabel(t) + "</b></p>" : "") +
         '<div class="sechead" style="padding-left:0;margin-top:10px">Passenger Manifest · APIS ' + paxDone + "/" + t.manifest.length + "</div>" +
-        t.manifest.map(function (p, i) { return checkHtml("ea-pax", t.id, String(i), p.name, p.passport, p.passport ? "Passport verified" : "Passport needed"); }).join("") +
+        t.manifest.map(function (p, i) {
+          var warn = p.name === "Guest 2" && schengen;
+          return checkHtml("ea-pax", t.id, String(i), p.name, p.passport, p.passport ? "Passport verified" : "Passport needed") +
+            (warn ? '<div class="warnbadge" data-testid="schengen-warn-' + t.id + '">Passport expires in 4 months – Schengen requires 3+ months beyond departure</div>' : "");
+        }).join("") +
         '<div class="sechead" style="padding-left:0;margin-top:10px">Handoffs to Operator</div>' +
-        checkHtml("ea-handoff", t.id, "fbo", "FBO and handling", t.handoffs.fbo) +
-        checkHtml("ea-handoff", t.id, "catering", "Catering", t.handoffs.catering) +
-        checkHtml("ea-handoff", t.id, "car", "Ground car", t.handoffs.car) +
-        '<div class="actions"><button class="btn ' + (t.rampShared ? "done" : "primary") + ' grow" data-action="ea-share" data-id="' + t.id + '" data-testid="ea-share-' + t.id + '">' + (t.rampShared ? "Ramp Brief Shared with Security" : "Share Ramp Brief to Security") + "</button></div></article>";
+        checkHtml("ea-handoff", t.id, "fbo", "FBO · " + vendors.fbo, t.handoffs.fbo) +
+        checkHtml("ea-handoff", t.id, "catering", "Catering · " + vendors.catering, t.handoffs.catering) +
+        checkHtml("ea-handoff", t.id, "car", "Ground car · " + vendors.car, t.handoffs.car) +
+        '<div class="actions"><button class="btn secondary grow" data-action="ea-copy" data-id="' + t.id + '" data-testid="ea-copy-' + t.id + '">Copy Trip Sheet</button>' +
+        '<button class="btn ' + (t.rampShared ? "done" : "primary") + ' grow" data-action="ea-share" data-id="' + t.id + '" data-testid="ea-share-' + t.id + '">' + (t.rampShared ? "Ramp Brief Shared" : "Share Ramp Brief to Security") + "</button></div></article>";
     }).join("");
     return '<div class="stack">' + banner + '<div class="sechead">Trip Logistics</div>' + cards +
       '<div class="mode placeholder">Placeholder: passport vault, customs eAPIS filing, and catering menus arrive in Phase 2.</div></div>';
@@ -615,16 +817,34 @@
       '<div class="sechead">Committed Trip Estimates</div>' + state.trips.map(function (t) {
         return '<div class="card"><div class="row"><span class="l">' + esc(t.title) + '<span class="sub">' + statusLabel(t.status) + " · " + esc(t.use) + (t.use === "Personal" ? " (SIFL)" : "") + '</span></span><span class="r">' + money(t.estCost) + "</span></div></div>";
       }).join("") +
-      '<button class="btn primary" data-action="open-export" data-testid="open-export">Tax / Legal / Insurance Audit Export</button>' +
+      '<div class="sechead">Monthly Invoices · Desk Audit</div>' + state.invoices.map(function (inv) { return invoiceHtml(inv, true); }).join("") +
+      savingsStatHtml() +
+      '<button class="btn primary" data-action="export-csv" data-testid="export-csv">Export SIFL / Trip CSV</button>' +
+      '<button class="btn secondary" data-action="open-export" data-testid="open-export">Tax / Legal / Insurance Audit Export</button>' +
       '<div class="sechead">Document Room · Client-Owned</div><div class="card placeholder" data-testid="doc-room">' + folders.map(function (x) { return '<div class="folder">' + ICON.folder + "<span>" + x[0] + '</span><span class="meta">' + x[1] + "</span></div>"; }).join("") + "</div></div>";
   }
 
   /* ---------- DOM and Security ---------- */
+  function stageBarHtml() {
+    var ac = state.aircraft;
+    var conf = ["Induction logged", "Teardown underway", "Squawk review open", "Reassembly in progress", "Returned to service"];
+    return '<section class="card" data-testid="stage-bar"><div class="cardtop"><span class="eyebrow">24-Month Inspection</span><span class="tag gold" data-testid="rts-confidence">' + esc(conf[ac.phaseIndex]) + '</span></div>' +
+      '<div class="stagebar">' + ac.phases.map(function (ph, i) {
+        return '<button class="stage' + (i <= ac.phaseIndex ? " on" : "") + (i === ac.phaseIndex ? " now" : "") + '" data-action="dom-stage" data-stage="' + i + '" data-testid="dom-stage-' + i + '"><i></i><span>' + esc(ph) + "</span></button>";
+      }).join("") + "</div>" +
+      '<p class="small muted" style="margin-top:8px">Phase ' + (ac.phaseIndex + 1) + " of " + ac.phases.length + " · RTS " + esc(ac.rts) + " · " + esc(ac.rtsNote) + "</p></section>";
+  }
+  function squawkDetailHtml() {
+    return '<section class="card" data-testid="squawk-detail"><div class="cardtop"><span class="eyebrow">Squawk Detail</span><span class="tag amber">Over Threshold</span></div>' +
+      '<h3 class="sub" style="margin-top:6px">Standby attitude indicator</h3>' +
+      '<dl class="kv"><dt>Found</dt><dd>Bench test during teardown</dd><dt>Quote</dt><dd>$18,400</dd><dt>Parts</dt><dd>On hand</dd><dt>Labor</dt><dd>14 hrs quoted</dd><dt>Desk</dt><dd>Fair rate · recommend Approve</dd></dl></section>';
+  }
+
   function domView() {
     var ac = state.aircraft;
-    var banner = '<div class="mode">Demo Placeholder · DOM / MRO Shop. Updates flow to the Aircraft tab and the Principal.</div>';
+    var banner = '<div class="mode">Demo Mode · DOM / MRO Shop. Tap a stage to update inspection phase and RTS confidence across the app.</div>';
     if (state.tab === "finance") return '<div class="stack">' + banner + state.bills.filter(function (b) { return b.kind === "repair"; }).map(function (b) { return billRowHtml(b, false); }).join("") + "</div>";
-    return '<div class="stack">' + banner + aircraftCardHtml() +
+    return '<div class="stack">' + banner + aircraftCardHtml() + stageBarHtml() + squawkDetailHtml() +
       '<section class="card formcard"><div class="cardtop"><span class="eyebrow">Update Inspection</span></div>' +
       '<div class="field"><label>Phase</label><select id="domPhase" data-testid="dom-phase">' + ac.phases.map(function (p, i) { return '<option value="' + i + '"' + (i === ac.phaseIndex ? " selected" : "") + ">" + (i + 1) + " · " + esc(p) + "</option>"; }).join("") + "</select></div>" +
       '<div class="grid2"><div class="field"><label>RTS date</label><input id="domRts" data-testid="dom-rts" value="' + esc(ac.rts) + '"></div>' +
@@ -638,14 +858,29 @@
 
   function securityView() {
     var shared = state.trips.filter(function (t) { return t.rampShared; });
-    var banner = '<div class="mode">Placeholder · Security / Close Protection. Read-only brief shared from the EA.</div>';
+    var banner = '<div class="mode">Demo Mode · Security / Close Protection. Read-only brief shared from the EA, synced to crew flight status.</div>';
     if (!shared.length) return '<div class="stack">' + banner + '<div class="card empty" data-testid="security-empty">No ramp brief shared yet. When the EA taps Share Ramp Brief to Security, it appears here.</div></div>';
     return '<div class="stack">' + banner + shared.map(function (t) {
       var first = t.legs[0], last = t.legs[t.legs.length - 1];
-      return '<article class="card" data-testid="security-brief-' + t.id + '"><div class="cardtop"><span class="eyebrow">Ramp &amp; Tail-Privacy Brief</span><span class="tag green">PIA / LADD Blocked</span></div>' +
+      var phase = t.flightPhase ? flightLabel(t) : "Preflight";
+      return '<article class="card" data-testid="security-brief-' + t.id + '"><div class="cardtop"><span class="eyebrow">Ramp &amp; Tail-Privacy Brief</span><span class="tag green">PIA / LADD Active</span></div>' +
         '<h2 class="title">' + esc(t.title) + "</h2>" + legsHtml(t.legs) +
-        '<dl class="kv"><dt>Departure FBO</dt><dd>' + esc(first.from.name) + " · report 30 min prior</dd><dt>Arrival</dt><dd>" + esc(last.to.name) + " · " + esc(last.day) + "</dd><dt>Passengers</dt><dd>" + t.pax + "</dd><dt>Tail display</dt><dd>Blocked on public trackers</dd><dt>Ramp-to-car handoff</dt><dd>" + (t.handoffs.car ? "Ground car confirmed" : "Ground car pending") + "</dd><dt>Shared by EA</dt><dd>" + esc(t.rampSharedAt || "") + "</dd></dl></article>";
+        '<dl class="kv"><dt>Departure FBO</dt><dd>' + esc(first.from.name) + ' · report 30 min prior</dd><dt>Arrival</dt><dd>' + esc(last.to.name) + ' · ' + esc(last.day) + '</dd><dt>Passengers</dt><dd>' + t.pax + '</dd><dt>Tail display</dt><dd>PIA / LADD Active · blocked on public trackers</dd><dt>Ramp-to-car clearance</dt><dd>' + (t.handoffs.car ? 'Tail-to-car clearance confirmed' : 'Tail-to-car clearance pending') + '</dd><dt>Local EP contact</dt><dd>EP lead · +1 202 555 0148</dd><dt>Flight status</dt><dd data-testid="security-flight-' + t.id + '">' + esc(phase) + '</dd><dt>Shared by EA</dt><dd>' + esc(t.rampSharedAt || '') + '</dd></dl></article>';
     }).join("") + "</div>";
+  }
+
+  function flyerView() {
+    var banner = '<div class="mode">Authorized Flyer · Spouse. You can request a trip. Finance stays with the Principal and CFO.</div>';
+    if (state.tab === "finance") return '<div class="stack">' + banner + '<div class="card empty" data-testid="flyer-no-finance">Finance is not available to authorized flyers.</div></div>';
+    var pending = state.decisions.filter(function (d) { return d.kind === "flyer"; });
+    return '<div class="stack">' + banner +
+      '<section class="card hi" data-testid="flyer-card"><div class="cardtop"><span class="eyebrow">Request a Trip</span><span class="tag gold">Needs Principal Approval</span></div>' +
+      '<h2 class="title">Nantucket Friday 1600, 4 pax</h2>' +
+      '<p class="body" style="margin-top:6px">Sends a request to the Principal with an estimated cost and a schedule conflict check. Nothing is booked until the Principal approves.</p>' +
+      '<div class="actions"><button class="btn primary grow" data-action="flyer-request" data-testid="flyer-request"' + (state.flyerSubmitted ? " disabled" : "") + ">" + (state.flyerSubmitted ? "Request Sent to Principal" : "Submit Nantucket Request") + "</button></div></section>" +
+      (pending.length ? '<div class="sechead">Your Requests</div>' + pending.map(function (d) {
+        return '<div class="card"><div class="dectitle">' + esc(d.title) + '</div><div class="decstate ' + d.status + '">' + (d.status === "pending" ? "Waiting on the Principal" : d.status === "approved" ? "Approved" : d.status === "declined" ? "Declined" : "On hold") + "</div></div>";
+      }).join("") : "") + "</div>";
   }
 
   /* ---------- Main render ---------- */
@@ -657,6 +892,7 @@
     else if (r === "ea") html = eaView();
     else if (r === "cfo") html = cfoView();
     else if (r === "dom") html = domView();
+    else if (r === "flyer") html = flyerView();
     else html = securityView();
     $("view").innerHTML = html;
   }
@@ -683,7 +919,7 @@
       var cls = r.tag === "Full v1" || r.tag === "Full Receiver v1" ? "green" : "gold";
       return '<button class="roleopt' + (state.role === k ? " on" : "") + '" data-action="set-role" data-role="' + k + '" data-testid="role-' + k + '"><span><span class="rn">' + esc(r.label) + '</span><span class="rd" style="display:block">' + esc(r.desc) + '</span></span><span class="rt tag ' + cls + '">' + esc(r.tag) + "</span></button>";
     }
-    return sheet("Switch Role", '<div class="rolesec">Owner Side</div>' + opt("principal") + opt("ea") + opt("cfo") +
+    return sheet("Switch Role", '<div class="rolesec">Owner Side</div>' + opt("principal") + opt("ea") + opt("cfo") + opt("flyer") +
       '<div class="rolesec">Receiver Side</div>' + opt("crew") + opt("dom") + opt("security") +
       '<p class="note">Same live data for every role. Switch roles during a demo to watch one approval re-render every view.</p>', "roles-sheet");
   }
@@ -702,7 +938,11 @@
   function letterSheet() {
     return sheet("Candid Quarterly Letter", '<div class="letter"><p class="muted small">Q4 · Prepared by your Decision Height Aviation Desk · ' + esc(state.tail) + "</p>" +
       "<h3>Where the program stands</h3><p>You flew 142 hours this year at a true all-in cost of " + money(financeSummary().rate) + " per hour, against a plan of $8,000. The number includes crew, hangar, insurance, management, and maintenance reserves, not just fuel.</p>" +
-      "<h3>What we pushed back on</h3><p>A duplicate FBO handling fee and a shop labor line that ran long against the work order. Both are in review, and neither will be paid until it is clean.</p>" +
+      '<div class="letterbreak" data-testid="letter-breakdown"><div class="row"><span class="l">Fixed · crew, hangar, insurance, management</span><span class="r">$3,120 / hr</span></div>' +
+      '<div class="row"><span class="l">Variable · fuel, handling, fees</span><span class="r">$2,860 / hr</span></div>' +
+      '<div class="row"><span class="l">Reserves · maintenance and engine programs</span><span class="r">$1,860 / hr</span></div>' +
+      '<div class="row"><span class="l"><b>True all-in</b></span><span class="r"><b>$7,840 / hr</b></span></div></div>' +
+      "<h3>What we pushed back on</h3><p>Desk Savings Captured YTD is " + money(savingsCaptured()) + ". A duplicate FBO handling fee and unapproved shop overtime are the open items, and neither will be paid until it is clean.</p>" +
       "<h3>What is coming</h3><p>The 24-month inspection, the hull insurance renewal in March, and a crew training cycle in April. We will bring each decision to you with a recommendation, one card at a time.</p>" +
       '<p class="muted small">Illustrative demo content.</p></div>', "letter-sheet");
   }
@@ -717,7 +957,7 @@
 
   function flagSheet() {
     var t = findTrip(ui.flagTrip);
-    var opts = ["Cannes slot conflict", "Crew duty limit", "Fuel stop required", "Aircraft availability"];
+    var opts = ["Slot Conflict", "Crew Duty Limit", "Fuel Stop Required", "Weather Alternate"];
     return sheet("Flag Issue to Desk", '<p class="body">' + esc(t ? t.title : "") + '. Pick the issue or describe it. The Desk turns it into a decision card for the Principal.</p>' +
       '<div class="optlist">' + opts.map(function (o) { return '<button data-action="flag-choice" data-choice="' + esc(o) + '" class="' + (ui.flagChoice === o ? "on" : "") + '" data-testid="flag-opt">' + esc(o) + "</button>"; }).join("") + "</div>" +
       '<div class="field"><label>Or describe the issue</label><input id="flagText" data-testid="flag-text" placeholder="Type the operational issue"></div>' +
@@ -731,6 +971,7 @@
       '<button class="btn primary" data-action="preset-trip" data-testid="preset-trip">Le Bourget / Cannes Trip</button>' +
       '<button class="btn secondary" data-action="preset-crew-flag" data-testid="preset-crew-flag">Simulate Crew Flag</button>' +
       '<button class="btn secondary" data-action="preset-overrun" data-testid="preset-overrun">Simulate Shop Overrun</button>' +
+      '<button class="btn secondary" data-action="flyer-request-demo" data-testid="flyer-request-demo">Spouse · Authorized Flyer</button>' +
       '<button class="btn danger" data-action="reset-demo" data-testid="reset-demo">Reset Demo</button></div>' +
       '<details class="demoform" open><summary>Custom Trip</summary><form id="demoTrip">' +
       '<div class="grid2"><div class="field"><label>From</label><input name="from" value="Teterboro"></div><div class="field"><label>To</label><input name="to" value="Geneva"></div></div>' +
@@ -753,10 +994,16 @@
     return sheet("Live Demo Controls", body, "demo-sheet");
   }
 
+  function tripSheetOverlay() {
+    return sheet("Trip Sheet", '<pre class="sheetpre" data-testid="trip-sheet-preview">' + esc(ui.sheetText || "") + '</pre>' +
+      '<p class="note">Copied. Paste it into iMessage or WhatsApp for passengers and car service.</p>' +
+      '<div class="actions"><button class="btn primary grow" data-action="close-overlay">Done</button></div>', "tripsheet-sheet");
+  }
+
   function renderOverlay() {
     var o = $("overlay");
     if (!ui.overlay) { o.hidden = true; o.innerHTML = ""; return; }
-    var html = { roles: rolesSheet, desk: deskSheet, letter: letterSheet, export: exportSheet, flag: flagSheet, demo: demoSheet }[ui.overlay];
+    var html = { roles: rolesSheet, desk: deskSheet, letter: letterSheet, export: exportSheet, flag: flagSheet, demo: demoSheet, tripsheet: tripSheetOverlay }[ui.overlay];
     o.innerHTML = html ? html() : "";
     o.hidden = false;
   }
@@ -858,6 +1105,115 @@
     "set-role": function (el) { state.role = el.dataset.role; state.tab = "command"; ui.overlay = null; render(); },
     "sample": function (el) { runPrompt(SAMPLES[el.dataset.sample]); },
     "sample-repair": function () { runPrompt("Summarize bills for this repair"); },
+    "sample-charter": function () { runPrompt("Fly to Aspen Friday afternoon or should we charter?"); },
+    "sample-savings": function () { runPrompt("Show YTD savings and quarterly letter"); },
+    "approve-charter": function () {
+      var a = state.answer;
+      if (!a || !a.compare || a.compare.choice === "charter") return;
+      var dest = a.legs[0].to;
+      var trip = {
+        id: nextId("T"), title: dest.name + " Vetted Charter", status: "confirmed", source: "charter",
+        legs: a.legs, pax: a.pax, estCost: a.compare.charterCost, estHours: a.estHours,
+        crew: "Charter operator · Wyvern Wingman", flags: [], verdict: a.compare.verdict,
+        manifest: manifestFor(a.pax), handoffs: { fbo: false, catering: false, car: false },
+        rampShared: false, rampSharedAt: null, use: a.intl ? "Business" : "Personal", billApproved: false, flagNote: null,
+        counted: true, flightPhase: null, ready: { duty: false, slots: false, weather: false, fuel: false }
+      };
+      state.trips.unshift(trip);
+      a.compare.choice = "charter";
+      a.tripId = trip.id;
+      log("Vetted charter approved: " + trip.title);
+      render(true); toast("Vetted charter approved. Trips, EA, and CFO updated.");
+    },
+    "use-own-tail": function () {
+      var a = state.answer;
+      if (!a || !a.compare) return;
+      a.compare.choice = "own";
+      render(true); toast("Own tail selected. Approve and send to crew when ready.");
+    },
+    "invoice-pushback": function (el) {
+      var inv = findInvoice(el.dataset.id);
+      if (!inv || inv.status !== "open") return;
+      inv.status = "pushback";
+      log("Pushback authorized: " + inv.vendor + " · " + money(inv.billed - inv.contract));
+      render(true); toast("Pushback active. " + money(inv.billed - inv.contract) + " added to Desk Savings Captured.");
+    },
+    "invoice-release": function (el) {
+      var inv = findInvoice(el.dataset.id);
+      if (!inv || inv.status !== "open") return;
+      inv.status = "released";
+      log("Payment released: " + inv.vendor);
+      render(true); toast("Payment released to the vendor.");
+    },
+    "crew-ready": function (el) {
+      var t = findTrip(el.dataset.id);
+      if (!t) return;
+      if (!t.ready) t.ready = { duty: false, slots: false, weather: false, fuel: false };
+      t.ready[el.dataset.key] = !t.ready[el.dataset.key];
+      render(true);
+    },
+    "crew-flight": function (el) {
+      var t = findTrip(el.dataset.id);
+      if (!t) return;
+      t.flightPhase = el.dataset.phase;
+      log("Crew flight status " + flightLabel(t) + ": " + t.title);
+      render(true); toast("Flight status " + flightLabel(t) + ". Tail pill, EA, and Security updated.");
+    },
+    "flyer-request": function () {
+      if (state.flyerSubmitted) return;
+      state.flyerSubmitted = true;
+      state.decisions.unshift({
+        id: nextId("D"), kind: "flyer", priority: true,
+        title: "Spouse · Nantucket Friday 1600, 4 pax",
+        detail: "Authorized flyer request. Estimated $18,600 all-in. Schedule check: no conflict with Palm Beach Weekend on Jan 15.",
+        verdict: "Clear schedule and a fair estimate. Recommend Approve.",
+        amount: 18600, status: "pending",
+        legs: [{ day: "Friday", time: "1600", from: HOME, to: { name: "Nantucket", icao: "KACK" }, pax: 4 }]
+      });
+      log("Authorized flyer request: Nantucket Friday 1600");
+      render(true); toast("Request sent to the Principal's Decisions.");
+    },
+    "ea-copy": function (el) {
+      var t = findTrip(el.dataset.id);
+      if (!t) return;
+      ui.sheetText = tripSheetText(t);
+      ui.overlay = "tripsheet";
+      var done = function () { renderOverlay(); };
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(ui.sheetText).then(done, done);
+      } else {
+        done();
+      }
+      toast("Trip sheet copied.");
+    },
+    "export-csv": function () {
+      var rows = [["Trip ID", "Route", "Date", "Hours", "Est Cost", "Use", "Status"]];
+      state.trips.forEach(function (t) {
+        var route = t.legs.map(function (l) { return l.from.icao + "-" + l.to.icao; }).join(" / ");
+        rows.push([t.id, route, t.legs[0].day, String(t.estHours || 0), String(t.estCost), t.use === "Personal" ? "Personal" : "Business", statusLabel(t.status)]);
+      });
+      (state.history || []).forEach(function (h) {
+        var route = h.legs.map(function (l) { return l.from.icao + "-" + l.to.icao; }).join(" / ");
+        rows.push([h.id, route, h.date, String(h.actualHours), "", h.use, "Completed"]);
+      });
+      var csv = rows.map(function (r) { return r.map(function (c) { return '"' + String(c).replace(/"/g, '""') + '"'; }).join(","); }).join("\n");
+      var blob = new Blob([csv], { type: "text/csv" });
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement("a");
+      a.href = url; a.download = "air-boss-sifl-trips.csv";
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+      log("CFO exported SIFL / trip CSV");
+      save();
+      toast("Downloaded air-boss-sifl-trips.csv");
+    },
+    "dom-stage": function (el) {
+      var ac = state.aircraft;
+      ac.phaseIndex = +el.dataset.stage;
+      if (ac.phaseIndex < ac.phases.length - 1) ac.status = "In Shop"; else ac.status = "Ready";
+      log("DOM set inspection stage: " + ac.phases[ac.phaseIndex]);
+      render(true); toast("Inspection stage updated across Aircraft and Principal.");
+    },
     "mic": function () { startVoice(); },
     "approve-send": function () {
       var a = state.answer;
@@ -881,6 +1237,16 @@
       var d = findDecision(el.dataset.id);
       if (!d || d.status !== "pending") return;
       d.status = el.dataset.choice;
+      if (d.kind === "flyer" && d.status === "approved") {
+        var legs = d.legs || [{ day: "Friday", time: "1600", from: HOME, to: { name: "Nantucket", icao: "KACK" }, pax: 4 }];
+        state.trips.unshift({
+          id: nextId("T"), title: "Nantucket Trip", status: "awaiting", source: "flyer",
+          legs: legs, pax: 4, estCost: d.amount, estHours: 2.4, crew: "Capt. R. Hale · F/O M. Ortiz",
+          flags: [], verdict: d.verdict, manifest: manifestFor(4), handoffs: { fbo: false, catering: false, car: false },
+          rampShared: false, rampSharedAt: null, use: "Personal", billApproved: false, flagNote: null, counted: true,
+          flightPhase: null, ready: { duty: false, slots: false, weather: false, fuel: false }
+        });
+      }
       if (d.kind === "charter" && d.status === "approved") {
         state.trips.push({
           id: nextId("T"), title: "Geneva Supplemental Charter", status: "confirmed", source: "charter",
@@ -908,6 +1274,7 @@
       if (!t) return;
       t.status = "confirmed";
       t.acceptedAt = new Date().toISOString();
+      if (!t.flightPhase) t.flightPhase = "preflight";
       state.decisions.forEach(function (d) { if (d.kind === "crewflag" && d.tripId === t.id && d.status === "pending") d.status = "approved"; });
       log("Crew accepted operational control: " + t.title);
       render(true); toast("Operational control accepted. Trip confirmed across all views.");
@@ -970,6 +1337,11 @@
       pushOverrun(6500, "corrosion found", null);
       state.role = "principal"; state.tab = "command";
       ui.overlay = null; render(); toast("Shop overrun added. Tail is now In Shop.");
+    },
+    "flyer-request-demo": function () {
+      actions["flyer-request"]();
+      state.role = "principal"; state.tab = "command";
+      ui.overlay = null; render(); toast("Authorized flyer request added to the Principal's Decisions.");
     },
     "reset-demo": function () {
       try { localStorage.removeItem(STORE_KEY); } catch (e) { /* ignore */ }
