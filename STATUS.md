@@ -1,7 +1,7 @@
 # Air Boss Status
 
 - **Current version:** v1.0.0 (Milestone 1)
-- **State:** Release candidate, QA passed, not yet published
+- **State:** Published
 - **Live URL:** https://albucur.github.io/air-boss/
 - **Visual direction:** Swatch 02 · Night Cockpit
 
